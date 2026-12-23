@@ -184,140 +184,171 @@ def build_answers_table(sql_outputs: dict, blocks: dict) -> pd.DataFrame:
     return ans_df
 
 
+def holm_bonferroni(p_values: list[float]) -> list[float]:
+    """Holm-Bonferroni step-down adjusted p-values (controls family-wise error rate)."""
+    m = len(p_values)
+    p_arr = np.asarray(p_values, dtype=float)
+    order = np.argsort(p_arr)
+    adj = np.empty(m, dtype=float)
+    for rank, idx in enumerate(order):
+        adj[idx] = min(1.0, (m - rank) * p_arr[idx])
+    for i in range(1, m):
+        adj[order[i]] = max(adj[order[i]], adj[order[i - 1]])
+    return [float(x) for x in adj]
+
+
+def cluster_ratio_diff_ci(df_fd: pd.DataFrame, df_ct: pd.DataFrame, col: str, alpha: float = 0.05) -> dict:
+    """User-clustered delta-method SE & 95% CI for order-level mean ratios sum(y)/sum(orders)."""
+    def _stats(df_g: pd.DataFrame):
+        ug = df_g.groupby("customer_id")[col].agg(["sum", "count"])
+        y = ug["sum"].to_numpy(dtype=float)
+        m = ug["count"].to_numpy(dtype=float)
+        mean_r = float(y.sum() / m.sum())
+        e = y - mean_r * m
+        var_r = float((len(ug) / max(len(ug) - 1, 1)) * np.sum(e ** 2) / (m.sum() ** 2))
+        return mean_r, var_r, int(len(ug))
+
+    m1, v1, k1 = _stats(df_fd)
+    m2, v2, k2 = _stats(df_ct)
+    diff = m1 - m2
+    se = float(np.sqrt(v1 + v2))
+    z_stat = diff / se if se > 0 else 0.0
+    p_val = float(2 * stats.norm.sf(abs(z_stat)))
+    z_crit = stats.norm.ppf(1 - alpha / 2)
+    return {
+        "mean_fd": m1,
+        "mean_ctrl": m2,
+        "diff": float(diff),
+        "se_clustered": se,
+        "ci_low_clustered": float(diff - z_crit * se),
+        "ci_high_clustered": float(diff + z_crit * se),
+        "p_value_clustered": p_val,
+        "n_clusters_fd": k1,
+        "n_clusters_ctrl": k2,
+    }
+
+
 def analyze_unit_economics(deliv: pd.DataFrame, sn: pd.DataFrame, dq: dict) -> dict:
+    import sys
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from src.metrics import compute_margin_summary
+
     post = deliv[deliv["is_post_launch"] == 1].copy()
     gm_rate = float(dq["cost_sheet"]["gross_margin_on_goods"])
     store_cost_val = float(dq["cost_sheet"]["night_store_cost_per_store_per_night_inr"])
 
-    def summarize(df_sub: pd.DataFrame, fixed_store_cost: float = 0.0) -> dict:
-        n = len(df_sub)
-        if n == 0:
-            return {}
-        gmv = df_sub["gmv"].sum()
-        disc = df_sub["discount"].sum()
-        fee = df_sub["delivery_fee"].sum()
-        ref = df_sub["refund_gmv"].sum()
-        gp_goods = gm_rate * (gmv - disc)
-        net_rev = gp_goods + fee
-        rider = df_sub["rider_cost_per_order"].sum()
-        pkg = df_sub["packaging_cost"].sum()
-        var_cm = net_rev - rider - pkg
-        total_cm = var_cm - fixed_store_cost
-        total_cm_ref22 = total_cm - gm_rate * ref
-        total_cm_ref100 = total_cm - ref
-        return {
-            "orders": int(n),
-            "gmv_total": float(gmv),
-            "gmv_per_order": float(gmv / n),
-            "discount_per_order": float(disc / n),
-            "gp_goods_per_order": float(gp_goods / n),
-            "delivery_fee_per_order": float(fee / n),
-            "net_rev_per_order": float(net_rev / n),
-            "rider_cost_per_order": float(rider / n),
-            "packaging_cost_per_order": float(pkg / n),
-            "var_cm_per_order": float(var_cm / n),
-            "store_cost_total": float(fixed_store_cost),
-            "store_cost_per_order": float(fixed_store_cost / n),
-            "cm_per_order": float(total_cm / n),
-            "total_cm": float(total_cm),
-            "cm_adj_refund_22_per_order": float(total_cm_ref22 / n),
-            "cm_adj_refund_100_per_order": float(total_cm_ref100 / n),
-            "refund_rate_pct": float(100.0 * ref / gmv),
-            "on_time_pct": float(100.0 * df_sub["is_on_time"].mean()),
-        }
+    def summarize(df_sub: pd.DataFrame, sn_sub: pd.DataFrame | None = None, fixed_scale: float = 1.0) -> dict:
+        if sn_sub is None:
+            empty_sn = sn.iloc[0:0]
+            return compute_margin_summary(df_sub, empty_sn, include_fixed_night_store_cost=False, gm_rate=gm_rate)
+        s = compute_margin_summary(
+            df_sub, sn_sub, include_fixed_night_store_cost=True, gm_rate=gm_rate, fixed_cost_scale=fixed_scale
+        )
+        # Keep backwards-compatible key alias alongside explicit terminology
+        s["store_cost_total"] = s["fixed_night_store_cost_total"]
+        return s
 
-    total_sn_cost = float(sn["night_store_cost"].sum())
-
-    # Overall Night vs Day
+    # Overall Night vs Day (Night pulls ALL rows of store_nights directly — zero-order safe!)
     by_daypart = {
-        "Night": summarize(post[post["is_night"] == 1], total_sn_cost),
-        "Day": summarize(post[post["is_night"] == 0], 0.0),
+        "Night": summarize(post[post["is_night"] == 1], sn),
+        "Day": summarize(post[post["is_night"] == 0], None),
     }
 
     # By hour band
     by_hour_band = []
     for hb in BAND_ORDER:
         sub = post[post["hour_band"] == hb]
-        sc = total_sn_cost if hb == "Night (00-04)" else 0.0
-        row = {"hour_band": hb, **summarize(sub, sc)}
+        row = {"hour_band": hb, **summarize(sub, sn if hb == "Night (00-04)" else None)}
         by_hour_band.append(row)
 
     # By individual hour (all 22 active hours)
+    n_post_night = int((post["is_night"] == 1).sum())
     by_hour = []
     for h in sorted(post["hour"].unique()):
         sub = post[post["hour"] == h]
-        # Allocate night store cost proportionally to night orders by hour for hourly waterfall visual
-        sc = (total_sn_cost * len(sub) / (post["is_night"] == 1).sum()) if h < 4 else 0.0
-        by_hour.append({"hour": int(h), **summarize(sub, sc)})
+        if h < 4 and n_post_night > 0:
+            # Attribute fixed store-night cost proportionally across hours 00-03 by order share
+            by_hour.append({"hour": int(h), **summarize(sub, sn, fixed_scale=len(sub) / n_post_night)})
+        else:
+            by_hour.append({"hour": int(h), **summarize(sub, None)})
 
     # By city (Night and Day)
     by_city_night = []
     by_city_day = []
+    ce = pd.read_parquet(DATA_DIR / "customers_exp.parquet")
+    city_user_totals = ce.groupby("city").size().to_dict()
+    city_ctrl_users = ce[ce["experiment_group"] == "control"].groupby("city").size().to_dict()
+
     for c in CITY_ORDER:
-        sc_c = float(sn.loc[sn["city"] == c, "night_store_cost"].sum())
-        n_sn_c = int((sn["city"] == c).sum())
+        sn_c = sn[sn["city"] == c]
+        n_sn_c = int(len(sn_c))
         sub_n = post[(post["city"] == c) & (post["is_night"] == 1)]
         sub_d = post[(post["city"] == c) & (post["is_night"] == 0)]
-        rn = {"city": c, "store_nights": n_sn_c, "orders_per_store_night": float(len(sub_n) / n_sn_c), **summarize(sub_n, sc_c)}
-        # Breakeven orders per store-night using current variable CM/order
-        rn["breakeven_orders_per_sn"] = float(store_cost_val / rn["var_cm_per_order"]) if rn["var_cm_per_order"] > 0 else None
+        rn = {
+            "city": c,
+            "store_nights": n_sn_c,
+            "orders_per_store_night": float(len(sub_n) / n_sn_c) if n_sn_c else 0.0,
+            **summarize(sub_n, sn_c),
+        }
+        rn["breakeven_orders_per_sn"] = float(store_cost_val / rn["var_cm_per_order"]) if rn["var_cm_per_order"] and rn["var_cm_per_order"] > 0 else None
         rn["gap_to_breakeven_orders_per_sn"] = float(rn["breakeven_orders_per_sn"] - rn["orders_per_store_night"]) if rn["breakeven_orders_per_sn"] else None
+        # Add city-level unbiased RCT counterfactual under Rs 25 control-arm pricing!
+        sub_ctrl_c = sub_n[sub_n["experiment_group"] == "control"]
+        scale_c = city_user_totals[c] / city_ctrl_users[c]
+        cf_ord_c = float(len(sub_ctrl_c) * scale_c)
+        cf_vcm_c = float(sub_ctrl_c["cm_before_store"].sum() * scale_c)
+        cf_fix_c = float(sn_c["night_store_cost"].sum())
+        cf_cm_c = cf_vcm_c - cf_fix_c
+        rn["ctrl_cf_8w_orders"] = cf_ord_c
+        rn["ctrl_cf_8w_var_cm"] = cf_vcm_c
+        rn["ctrl_cf_8w_cm"] = cf_cm_c
+        rn["ctrl_cf_cm_per_order"] = float(cf_cm_c / cf_ord_c) if cf_ord_c > 0 else None
+        rn["ctrl_cf_orders_per_sn"] = float(cf_ord_c / n_sn_c) if n_sn_c else 0.0
         by_city_night.append(rn)
-        by_city_day.append({"city": c, **summarize(sub_d, 0.0)})
+        by_city_day.append({"city": c, **summarize(sub_d, None)})
 
     # Night by city x experiment_group (to show fee impact on breakeven!)
     by_city_exp_night = []
     for c in CITY_ORDER:
         for grp in ["control", "free_delivery"]:
             sub = post[(post["city"] == c) & (post["is_night"] == 1) & (post["experiment_group"] == grp)]
-            s = summarize(sub, 0.0)
-            s["breakeven_orders_per_sn"] = float(store_cost_val / s["var_cm_per_order"]) if s["var_cm_per_order"] > 0 else None
-            # Also compute implied CM if ALL orders in that city had that group's unit economics
-            sc_c = float(sn.loc[sn["city"] == c, "night_store_cost"].sum())
-            n_sn_c = int((sn["city"] == c).sum())
-            # Counterfactual total orders/sn is scaled by experiment lift ratio for comparison
+            s = summarize(sub, None)
+            s["breakeven_orders_per_sn"] = float(store_cost_val / s["var_cm_per_order"]) if s["var_cm_per_order"] and s["var_cm_per_order"] > 0 else None
             by_city_exp_night.append({"city": c, "experiment_group": grp, **s})
 
     # Overall night by experiment group (variable CM & implied breakeven!)
     night_by_exp = {}
     for grp in ["control", "free_delivery"]:
         sub = post[(post["is_night"] == 1) & (post["experiment_group"] == grp)]
-        s = summarize(sub, 0.0)
+        s = summarize(sub, None)
         s["breakeven_orders_per_sn"] = float(store_cost_val / s["var_cm_per_order"])
         night_by_exp[grp] = s
 
-    # By store (16 night-enabled stores)
+    # By store (16 night-enabled stores) — pulls each store's full store_nights slice!
     by_store_night = []
-    for _, sr in sn.groupby(["store_id", "city"], as_index=False)["night_store_cost"].agg(["sum", "count"]).reset_index().iterrows():
-        sid, city = sr["store_id"], sr["city"]
+    for sid, sn_s in sn.groupby("store_id"):
+        city = str(sn_s["city"].iloc[0])
         sub = post[(post["store_id"] == sid) & (post["is_night"] == 1)]
-        sc_s = float(sr["sum"])
-        n_sn_s = int(sr["count"])
+        n_sn_s = int(len(sn_s))
         by_store_night.append({
-            "store_id": sid, "city": city, "store_nights": n_sn_s,
-            "orders_per_store_night": float(len(sub) / n_sn_s),
-            **summarize(sub, sc_s),
+            "store_id": sid,
+            "city": city,
+            "store_nights": n_sn_s,
+            "orders_per_store_night": float(len(sub) / n_sn_s) if n_sn_s else 0.0,
+            **summarize(sub, sn_s),
         })
 
-    # Night by week (Weeks 9-16)
+    # Night by week (Weeks 9-16) — pulls each week's full store_nights slice!
     by_week_night = []
     for w in range(9, 17):
-        sc_w = float(sn.loc[sn["week"] == w, "night_store_cost"].sum())
+        sn_w = sn[sn["week"] == w]
         sub = post[(post["week"] == w) & (post["is_night"] == 1)]
-        by_week_night.append({"week": int(w), **summarize(sub, sc_w)})
+        by_week_night.append({"week": int(w), **summarize(sub, sn_w)})
 
-    # City-level closure / fee scenario simulation (what CFO can ACTUALLY do!)
-    # Scenario 1: Keep all 4 cities, current mix (status quo)
-    # Scenario 2: Keep Bengaluru + Mumbai only (shut down Gurugram & Hyderabad)
-    # Scenario 3: Keep Bengaluru + Mumbai, remove free delivery (Rs 25 fee on all orders -> control demand = -12.9% vs fd)
-    # Scenario 4: All 4 cities, remove free delivery (counterfactual using control rate!)
-    n_fd_users = 21098
-    n_ctrl_users = 20902
-    total_users = n_fd_users + n_ctrl_users
-
-    # Empirical control-only unit economics and order rate per city
+    # Empirical scenario simulations (clearly tagged observed vs counterfactual!)
     scenarios = []
-    def add_scenario(name: str, cities: list[str], mode: str, desc: str):
+    def add_scenario(name: str, cities: list[str], mode: str, desc: str, basis: str):
         tot_orders = 0.0
         tot_var_cm = 0.0
         tot_fixed = 0.0
@@ -329,19 +360,13 @@ def analyze_unit_economics(deliv: pd.DataFrame, sn: pd.DataFrame, dq: dict) -> d
                 tot_orders += len(sub)
                 tot_var_cm += sub["cm_before_store"].sum()
             elif mode == "charge_25_all":
-                # Scale control orders to full city assigned users (exact unbiased counterfactual from RCT!)
-                ctrl_u_c = len(deliv[(deliv["city"] == c) & (deliv["experiment_group"] == "control")]["customer_id"].unique())
-                # Actually use exact assigned users from customers_exp (passed later if needed) — compute via city share below
                 sub_ctrl = post[(post["city"] == c) & (post["is_night"] == 1) & (post["experiment_group"] == "control")]
-                sub_fd = post[(post["city"] == c) & (post["is_night"] == 1) & (post["experiment_group"] == "free_delivery")]
-                # Use exact city-level ratio from customers_exp (loaded outside)
                 scale = city_user_totals[c] / city_ctrl_users[c]
                 tot_orders += len(sub_ctrl) * scale
                 tot_var_cm += sub_ctrl["cm_before_store"].sum() * scale
             elif mode == "charge_25_drop_promo":
                 sub_ctrl = post[(post["city"] == c) & (post["is_night"] == 1) & (post["experiment_group"] == "control")]
                 scale = city_user_totals[c] / city_ctrl_users[c]
-                # If NIGHT15 discount removed (avg disc saved, conservative zero volume loss sensitivity)
                 disc_saved = sub_ctrl["discount"].sum() * (1 - gm_rate) * scale
                 tot_orders += len(sub_ctrl) * scale
                 tot_var_cm += sub_ctrl["cm_before_store"].sum() * scale + disc_saved
@@ -354,6 +379,7 @@ def analyze_unit_economics(deliv: pd.DataFrame, sn: pd.DataFrame, dq: dict) -> d
         cm = tot_var_cm - tot_fixed
         scenarios.append({
             "scenario": name,
+            "basis": basis,
             "description": desc,
             "cities": ", ".join(cities),
             "est_8w_orders": float(tot_orders),
@@ -364,16 +390,12 @@ def analyze_unit_economics(deliv: pd.DataFrame, sn: pd.DataFrame, dq: dict) -> d
             "annualized_cm_lakhs": float(cm * (52 / 8) / 1e5),
         })
 
-    ce = pd.read_parquet(DATA_DIR / "customers_exp.parquet")
-    city_user_totals = ce.groupby("city").size().to_dict()
-    city_ctrl_users = ce[ce["experiment_group"] == "control"].groupby("city").size().to_dict()
-
-    add_scenario("Status Quo (4 cities, 50% free del.)", CITY_ORDER, "status_quo", "Current rollout as observed in Weeks 9-16")
-    add_scenario("Charge Rs 25 (all 4 cities)", CITY_ORDER, "charge_25_all", "End free-delivery waiver using control-arm RCT counterfactual")
-    add_scenario("Pause GGN & HYD (keep BLR + MUM)", ["Bengaluru", "Mumbai"], "status_quo", "Keep current pricing only in near-breakeven metros")
-    add_scenario("BLR + MUM, Charge Rs 25", ["Bengaluru", "Mumbai"], "charge_25_all", "End free delivery + pause GGN/HYD (4 stores each in BLR/MUM)")
-    add_scenario("BLR + MUM, Charge Rs 25, No NIGHT15", ["Bengaluru", "Mumbai"], "charge_25_drop_promo", "Also sunset NIGHT15 promo (assumes flat volume; sensitivity)")
-    add_scenario("BLR + MUM, Rs 25, Consolidate 3 stores/city", ["Bengaluru", "Mumbai"], "charge_25_3stores", "Run 3/4 stores at night per metro (same demand assumption)")
+    add_scenario("Status Quo (4 cities, 50% free del.)", CITY_ORDER, "status_quo", "Actual observed Weeks 9-16 P&L", "Observed")
+    add_scenario("Charge Rs 25 (all 4 cities)", CITY_ORDER, "charge_25_all", "End free-delivery waiver using control-arm RCT counterfactual", "RCT Counterfactual")
+    add_scenario("Pause GGN & HYD (keep BLR + MUM)", ["Bengaluru", "Mumbai"], "status_quo", "Assumes GGN/HYD night shift fixed costs are fully avoidable", "Simulated")
+    add_scenario("BLR + MUM, Charge Rs 25", ["Bengaluru", "Mumbai"], "charge_25_all", "End free delivery + pause GGN/HYD (BLR +Rs 75.4k, MUM -Rs 6.1k)", "RCT Counterfactual")
+    add_scenario("BLR + MUM, Charge Rs 25, No NIGHT15", ["Bengaluru", "Mumbai"], "charge_25_drop_promo", "Also sunset NIGHT15 promo (assumes flat volume; upper-bound sensitivity)", "Sensitivity")
+    add_scenario("BLR + MUM, Rs 25, Consolidate 3 stores/city", ["Bengaluru", "Mumbai"], "charge_25_3stores", "Run 3/4 stores at night per metro (assumes no SLA/demand loss)", "Sensitivity")
 
     # Naive vs linked refund comparison (for M7/DQ story)
     ref_all = pd.read_parquet(DATA_DIR / "orders_clean_all.parquet")
@@ -504,12 +526,12 @@ def analyze_experiment(deliv: pd.DataFrame, ce: pd.DataFrame, sn: pd.DataFrame, 
     pn_fd = post_night[post_night["experiment_group"] == "free_delivery"]
     pn_ct = post_night[post_night["experiment_group"] == "control"]
     order_level = {
-        "aov_gmv": welch_diff_ci(pn_fd["gmv"].to_numpy(), pn_ct["gmv"].to_numpy()),
-        "var_cm_per_order": welch_diff_ci(pn_fd["cm_before_store"].to_numpy(), pn_ct["cm_before_store"].to_numpy()),
-        "net_rev_per_order": welch_diff_ci(pn_fd["net_revenue"].to_numpy(), pn_ct["net_revenue"].to_numpy()),
-        "discount_per_order": welch_diff_ci(pn_fd["discount"].to_numpy(), pn_ct["discount"].to_numpy()),
-        "refund_rate_order_level": prop_diff_ci(int(pn_fd["is_refunded"].sum()), len(pn_fd), int(pn_ct["is_refunded"].sum()), len(pn_ct)),
-        "on_time_rate": prop_diff_ci(int(pn_fd["is_on_time"].sum()), len(pn_fd), int(pn_ct["is_on_time"].sum()), len(pn_ct)),
+        "aov_gmv": {**welch_diff_ci(pn_fd["gmv"].to_numpy(), pn_ct["gmv"].to_numpy()), **cluster_ratio_diff_ci(pn_fd, pn_ct, "gmv")},
+        "var_cm_per_order": {**welch_diff_ci(pn_fd["cm_before_store"].to_numpy(), pn_ct["cm_before_store"].to_numpy()), **cluster_ratio_diff_ci(pn_fd, pn_ct, "cm_before_store")},
+        "net_rev_per_order": {**welch_diff_ci(pn_fd["net_revenue"].to_numpy(), pn_ct["net_revenue"].to_numpy()), **cluster_ratio_diff_ci(pn_fd, pn_ct, "net_revenue")},
+        "discount_per_order": {**welch_diff_ci(pn_fd["discount"].to_numpy(), pn_ct["discount"].to_numpy()), **cluster_ratio_diff_ci(pn_fd, pn_ct, "discount")},
+        "refund_rate_order_level": {**prop_diff_ci(int(pn_fd["is_refunded"].sum()), len(pn_fd), int(pn_ct["is_refunded"].sum()), len(pn_ct)), **cluster_ratio_diff_ci(pn_fd, pn_ct, "is_refunded")},
+        "on_time_rate": {**prop_diff_ci(int(pn_fd["is_on_time"].sum()), len(pn_fd), int(pn_ct["is_on_time"].sum()), len(pn_ct)), **cluster_ratio_diff_ci(pn_fd, pn_ct, "is_on_time")},
     }
 
     # 3. Heterogeneity by city
@@ -542,6 +564,15 @@ def analyze_experiment(deliv: pd.DataFrame, ce: pd.DataFrame, sn: pd.DataFrame, 
             "day_orders_p": day_res["p_value"],
         })
 
+    # Holm-Bonferroni & Bonferroni adjustment across the 4 city comparisons
+    city_night_holm = holm_bonferroni([r["p_value"] for r in by_city])
+    city_day_holm = holm_bonferroni([r["day_orders_p"] for r in by_city])
+    for r, ph_n, ph_d in zip(by_city, city_night_holm, city_day_holm):
+        r["p_value_holm"] = ph_n
+        r["p_value_bonf"] = min(1.0, r["p_value"] * len(by_city))
+        r["day_orders_p_holm"] = ph_d
+        r["day_orders_p_bonf"] = min(1.0, r["day_orders_p"] * len(by_city))
+
     # 4. Weekly novelty effect analysis (Weeks 9 through 16!)
     weekly = []
     for w in range(9, 17):
@@ -572,6 +603,13 @@ def analyze_experiment(deliv: pd.DataFrame, ce: pd.DataFrame, sn: pd.DataFrame, 
             "aov_fd": aov_fd,
             "aov_ctrl": aov_ct,
         })
+
+    # Holm-Bonferroni & Bonferroni multiple-comparison adjustments across the 8 weeks
+    wk_holm = holm_bonferroni([r["p_value"] for r in weekly])
+    for r, ph in zip(weekly, wk_holm):
+        r["p_value_holm"] = ph
+        r["p_value_bonf"] = min(1.0, r["p_value"] * len(weekly))
+        r["sig_holm_05"] = bool(ph < 0.05)
 
     # Formal novelty test: Early (Weeks 9-10) vs Late (Weeks 13-16) lift, AND Week 9 vs Week 16 linear slope on lift!
     wk_df = pd.DataFrame(weekly)
@@ -759,9 +797,12 @@ def analyze_bonus_forecast(deliv: pd.DataFrame, sn: pd.DataFrame, dq: dict) -> t
     X_all = make_features(dates_hist, t0)
     X_fut = make_features(dates_fcst, t0)
 
-    # Also compute variable CM/order per city (status quo) to translate forecast into projected margin!
-    store_cost_day = float(dq["cost_sheet"]["night_store_cost_per_store_per_night_inr"]) * 4  # 4 stores/city
+    # Derive night-enabled store counts per city dynamically from store_nights
+    stores_per_city = sn.groupby("city")["store_id"].nunique().to_dict()
+    unit_store_cost = float(dq["cost_sheet"]["night_store_cost_per_store_per_night_inr"])
     for c in CITY_ORDER:
+        n_st_c = int(stores_per_city[c])
+        store_cost_day = unit_store_cost * n_st_c
         yc = daily_city[c].to_numpy(dtype=float)
         mod = Ridge(alpha=1.0).fit(X_all, yc)
         fit_c = mod.predict(X_all)
@@ -804,7 +845,7 @@ def analyze_bonus_forecast(deliv: pd.DataFrame, sn: pd.DataFrame, dq: dict) -> t
             "fcst_4w_orders": float(pred_c.sum()),
             "fcst_4w_pi95_low": float(lo_c.sum()),
             "fcst_4w_pi95_high": float(hi_c.sum()),
-            "fcst_orders_per_store_night": float(pred_c.mean() / 4.0),
+            "fcst_orders_per_store_night": float(pred_c.mean() / n_st_c),
             "projected_4w_cm_inr": float(pred_c.sum() * vcm_c - store_cost_day * 28),
             "var_cm_per_order": vcm_c,
         })
@@ -839,7 +880,7 @@ def make_charts(ue: dict, exp_res: dict, halo: dict, fcst: dict, fcst_df: pd.Dat
     fig, ax = plt.subplots(figsize=(8.6, 4.2))
     n = ue["by_daypart"]["Night"]
     d = ue["by_daypart"]["Day"]
-    cats = ["Gross Margin\n(22% of net GMV)", "+ Delivery\nFee", "- Rider\nCost", "- Packaging\nCost", "- Night Store\nCost (fixed)", "Contribution\nMargin / Order"]
+    cats = ["Merch. Gross\nProfit (22%)", "Delivery Fee\nRevenue", "- Rider\nCost", "- Packaging\nCost", "- Fixed Night\nStore Cost", "Fully Loaded\nCM / Order"]
     night_vals = [n["gp_goods_per_order"], n["delivery_fee_per_order"], -n["rider_cost_per_order"], -n["packaging_cost_per_order"], -n["store_cost_per_order"], n["cm_per_order"]]
     day_vals = [d["gp_goods_per_order"], d["delivery_fee_per_order"], -d["rider_cost_per_order"], -d["packaging_cost_per_order"], 0.0, d["cm_per_order"]]
 
@@ -888,8 +929,9 @@ def make_charts(ue: dict, exp_res: dict, halo: dict, fcst: dict, fcst_df: pd.Dat
     # Right: Orders per store-night vs breakeven line (47.2 status quo, 37.8 at Rs 25 fee)
     x2 = np.arange(len(cdf))
     ax2.barh(cdf["city"], cdf["orders_per_store_night"], color=[CITY_COLORS[c] for c in cdf["city"]], height=0.58)
-    be_sq = 2300.0 / ue["by_daypart"]["Night"]["var_cm_per_order"]
-    be_ctrl = 2300.0 / ue["night_by_exp"]["control"]["var_cm_per_order"]
+    unit_sc = float(dq["cost_sheet"]["night_store_cost_per_store_per_night_inr"])
+    be_sq = unit_sc / ue["by_daypart"]["Night"]["var_cm_per_order"]
+    be_ctrl = unit_sc / ue["night_by_exp"]["control"]["var_cm_per_order"]
     ax2.axvline(be_sq, color=CORAL, linestyle="--", linewidth=1.6, label=f"Breakeven (current mix): {be_sq:.1f}")
     ax2.axvline(be_ctrl, color=EMERALD, linestyle=":", linewidth=1.8, label=f"Breakeven (Rs 25 fee): {be_ctrl:.1f}")
     for i, v in enumerate(cdf["orders_per_store_night"]):
@@ -936,7 +978,8 @@ def make_charts(ue: dict, exp_res: dict, halo: dict, fcst: dict, fcst_df: pd.Dat
     ax2.plot(wdf["week"], wdf["lift_pct"], marker="o", color=TEAL, linewidth=2.2, label="Weekly % Lift (95% CI)")
     ax2.fill_between(wdf["week"], ci_lo_pct, ci_hi_pct, color=TEAL, alpha=0.16)
     ax2.axhline(0, color=NAVY, linewidth=0.8)
-    ax2.axhline(14.86, color=SLATE, linestyle="--", linewidth=1.1, label="8-week pooled lift (+14.9%)")
+    pooled_lift = float(exp_res["itt"]["night_orders_per_user"]["lift_pct"])
+    ax2.axhline(pooled_lift, color=SLATE, linestyle="--", linewidth=1.1, label=f"8-week pooled lift (+{pooled_lift:.2f}%)")
     ax2.set_xlabel("Experiment Week (W9 = Launch)")
     ax2.set_ylabel("Free Delivery Lift vs Control (%)")
     ax2.set_title(f"Novelty Check: Lift Slope {exp_res['novelty']['lift_slope_pp_per_week']:+.2f} pp/wk (p={exp_res['novelty']['lift_slope_p_value']:.3f})")
@@ -1036,12 +1079,57 @@ def main():
     fcst, fcst_df = analyze_bonus_forecast(deliv, sn, dq)
     fcst_df.to_csv(DATA_DIR / "forecast_4w.csv", index=False)
 
-    # Cross-check key SQL outputs vs pandas!
-    assert int(sql_outputs["Q01"]["rows"][0]["delivered_orders_all_16_weeks"]) == len(deliv)
-    q06_n = [r for r in sql_outputs["Q06"]["rows"] if r["daypart"] == "Night"][0]["contribution_margin_per_order_inr"]
-    assert abs(q06_n - ue["by_daypart"]["Night"]["cm_per_order"]) < 0.02, f"Mismatch Q06 night: {q06_n} vs {ue['by_daypart']['Night']['cm_per_order']}"
-    q12_fd = [r for r in sql_outputs["Q12"]["rows"] if r["experiment_group"] == "free_delivery"][0]["night_orders_per_assigned_user"]
-    assert abs(q12_fd - exp_res["itt"]["night_orders_per_user"]["mean_fd"]) < 0.001
+    # Cross-check ALL SQL outputs vs Python within strict float tolerance!
+    q01_sql = int(sql_outputs["Q01"]["rows"][0]["delivered_orders_all_16_weeks"])
+    q02_sql = {r["city"]: float(r["net_gmv_inr"]) for r in sql_outputs["Q02"]["rows"]}
+    q03_sql = float(sql_outputs["Q03"]["rows"][0]["night_order_share_pct"])
+    q04_sql = {r["daypart"]: float(r["aov_gmv_inr"]) for r in sql_outputs["Q04"]["rows"]}
+    q05_sql = {r["daypart"]: float(r["on_time_pct"]) for r in sql_outputs["Q05"]["rows"]}
+    q06_sql = {r["daypart"]: float(r["contribution_margin_per_order_inr"]) for r in sql_outputs["Q06"]["rows"]}
+    q07_sql = {r["city"]: float(r["cm_per_night_order_inr"]) for r in sql_outputs["Q07"]["rows"]}
+    q08_sql = float(sql_outputs["Q08"]["rows"][0]["night_repeat_rate_pct"])
+    q09_sql = {r["daypart"]: float(r["refund_rate_pct"]) for r in sql_outputs["Q09"]["rows"]}
+    q10_sql = int(sql_outputs["Q10"]["rows"][0]["duplicate_order_rows_removed"])
+    q11_sql = int(sql_outputs["Q11"]["rows"][0]["raw_utc_rows"])
+    q12_sql = {r["experiment_group"]: r for r in sql_outputs["Q12"]["rows"]}
+
+    post_p = deliv[deliv["is_post_launch"] == 1]
+    pn_p = post_p[post_p["is_night"] == 1]
+    pd_p = post_p[post_p["is_night"] == 0]
+    cn_py = {r["city"]: r["cm_per_order"] for r in ue["by_city_night"]}
+    nc_cnt = pn_p.groupby("customer_id").size()
+
+    recon_checks = [
+        ("Q01 Delivered orders (16w)", q01_sql, len(deliv), 0.0),
+        ("Q02 Net GMV Bengaluru", q02_sql["Bengaluru"], float(post_p.loc[post_p["city"] == "Bengaluru", "net_gmv"].sum()), 0.05),
+        ("Q02 Net GMV Mumbai", q02_sql["Mumbai"], float(post_p.loc[post_p["city"] == "Mumbai", "net_gmv"].sum()), 0.05),
+        ("Q02 Net GMV Gurugram", q02_sql["Gurugram"], float(post_p.loc[post_p["city"] == "Gurugram", "net_gmv"].sum()), 0.05),
+        ("Q02 Net GMV Hyderabad", q02_sql["Hyderabad"], float(post_p.loc[post_p["city"] == "Hyderabad", "net_gmv"].sum()), 0.05),
+        ("Q03 Night order share (%)", q03_sql, 100.0 * len(pn_p) / len(post_p), 0.001),
+        ("Q04 Night AOV (INR)", q04_sql["Night"], float(pn_p["gmv"].mean()), 0.01),
+        ("Q04 Day AOV (INR)", q04_sql["Day"], float(pd_p["gmv"].mean()), 0.01),
+        ("Q05 Night on-time (%)", q05_sql["Night"], 100.0 * float(pn_p["is_on_time"].mean()), 0.01),
+        ("Q05 Day on-time (%)", q05_sql["Day"], 100.0 * float(pd_p["is_on_time"].mean()), 0.01),
+        ("Q06 Night CM/order (INR)", q06_sql["Night"], ue["by_daypart"]["Night"]["cm_per_order"], 0.01),
+        ("Q06 Day CM/order (INR)", q06_sql["Day"], ue["by_daypart"]["Day"]["cm_per_order"], 0.01),
+        ("Q07 Hyderabad Night CM/ord", q07_sql["Hyderabad"], cn_py["Hyderabad"], 0.01),
+        ("Q07 Bengaluru Night CM/ord", q07_sql["Bengaluru"], cn_py["Bengaluru"], 0.01),
+        ("Q07 Mumbai Night CM/ord", q07_sql["Mumbai"], cn_py["Mumbai"], 0.01),
+        ("Q07 Gurugram Night CM/ord", q07_sql["Gurugram"], cn_py["Gurugram"], 0.01),
+        ("Q08 Night repeat rate (%)", q08_sql, 100.0 * float((nc_cnt >= 2).mean()), 0.01),
+        ("Q09 Night refund rate (%)", q09_sql["Night"], ue["by_daypart"]["Night"]["refund_rate_pct"], 0.01),
+        ("Q09 Day refund rate (%)", q09_sql["Day"], ue["by_daypart"]["Day"]["refund_rate_pct"], 0.01),
+        ("Q10 Duplicate rows removed", q10_sql, int(dq["duplicate_order_id_rows_removed"]), 0.0),
+        ("Q11 Raw UTC rows", q11_sql, int(dq["raw_utc_rows"]), 0.0),
+        ("Q12 FD orders/user", float(q12_sql["free_delivery"]["night_orders_per_assigned_user"]), exp_res["itt"]["night_orders_per_user"]["mean_fd"], 0.0001),
+        ("Q12 Ctrl orders/user", float(q12_sql["control"]["night_orders_per_assigned_user"]), exp_res["itt"]["night_orders_per_user"]["mean_ctrl"], 0.0001),
+        ("Q12 Lift (%)", float(q12_sql["free_delivery"]["pct_lift_fd_vs_control"]), exp_res["itt"]["night_orders_per_user"]["lift_pct"], 0.01),
+    ]
+    reconciliation = []
+    for label, s_val, p_val, tol in recon_checks:
+        diff = abs(float(s_val) - float(p_val))
+        assert diff <= tol, f"Reconciliation failed for {label}: SQL={s_val} vs Python={p_val} (diff={diff} > tol={tol})"
+        reconciliation.append({"metric": label, "sql": float(s_val), "python": float(p_val), "abs_diff": float(diff), "tolerance": float(tol), "status": "PASS"})
 
     results = {
         "dq": dq,
@@ -1050,6 +1138,7 @@ def main():
         "experiment": exp_res,
         "bonus_halo": halo,
         "bonus_forecast": fcst,
+        "reconciliation": reconciliation,
     }
     (DATA_DIR / "analysis_results.json").write_text(json.dumps(results, indent=2, default=str))
 

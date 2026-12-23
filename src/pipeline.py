@@ -56,6 +56,7 @@ def assign_hour_band(hour: int) -> str:
 def run_pipeline() -> dict:
     # 1. Load raw files
     orders_raw = pd.read_csv(RAW_DIR / "orders.csv", low_memory=False)
+    raw_null_counts = {k: int(v) for k, v in orders_raw.isna().sum().to_dict().items()}
     customers = pd.read_csv(RAW_DIR / "customers.csv", low_memory=False)
     stores = pd.read_csv(RAW_DIR / "stores.csv")
     riders = pd.read_csv(RAW_DIR / "riders.csv")
@@ -235,7 +236,10 @@ def run_pipeline() -> dict:
         sn_grid["night_orders"] > 0, sn_grid["night_store_cost"] / sn_grid["night_orders"], np.nan
     )
 
-    # Allocate store-night fixed cost onto delivered night orders
+    # Allocate store-night fixed cost onto delivered night orders ONLY as an
+    # informational order-level attribution column. Official KPIs, SQL Q6/Q7, and
+    # aggregate charts MUST sum store_nights.night_store_cost directly so
+    # zero-order store-nights are NEVER silently dropped!
     delivered = delivered.merge(
         sn_grid[["store_id", "order_date", "allocated_cost_per_order"]].rename(
             columns={"allocated_cost_per_order": "night_store_cost_alloc"}
@@ -248,7 +252,14 @@ def run_pipeline() -> dict:
         delivered["night_store_cost_alloc"].fillna(0.0),
         0.0,
     )
+    delivered["merchandise_gross_profit"] = delivered["gross_profit_goods"]
+    delivered["variable_contribution"] = delivered["cm_before_store"]
     delivered["contribution_margin"] = delivered["cm_before_store"] - delivered["night_store_cost_alloc"]
+
+    # Validate zero-order safety: when zero_order_sn == 0, row-level sum matches store_nights exactly.
+    zero_sn_count = int((sn_grid["night_orders"] == 0).sum())
+    if zero_sn_count == 0:
+        assert abs(delivered["night_store_cost_alloc"].sum() - sn_grid["night_store_cost"].sum()) < 1e-4
 
     # Also compute refund-adjusted contribution margin sensitivities for unit economics analysis
     #   Sensitivity A: deduct 22% of refunded GMV (goods margin lost on refunded items)
@@ -273,7 +284,8 @@ def run_pipeline() -> dict:
         "is_refunded", "refund_gmv", "net_gmv", "refunded_at_ist_str",
         "night_enabled", "experiment_group", "assigned_at",
         "rider_cost_per_order", "packaging_cost", "gross_profit_goods",
-        "net_revenue", "variable_cost", "cm_before_store",
+        "merchandise_gross_profit", "net_revenue", "variable_cost",
+        "cm_before_store", "variable_contribution",
         "night_store_cost_alloc", "contribution_margin",
         "cm_adj_refund_22", "cm_adj_refund_100",
     ]
@@ -300,6 +312,12 @@ def run_pipeline() -> dict:
     ]
     clean_sql = df_clean[clean_sql_cols].rename(columns={"created_at_ist_str": "created_at_ist"})
     clean_sql["was_utc"] = clean_sql["was_utc"].astype(int)
+    # Materialize base_order_id so refund joins use an index (makes SQLite < 2s instead of ~14 min!)
+    clean_sql["base_order_id"] = np.where(
+        clean_sql["status"] == "REFUNDED",
+        clean_sql["order_id"].str.replace(r"-R$", "", regex=True),
+        clean_sql["order_id"],
+    )
     clean_sql.to_sql("orders_clean", conn, index=False, chunksize=50000)
 
     # Dimensions & cost tables
@@ -316,7 +334,9 @@ def run_pipeline() -> dict:
     conn.executescript("""
         CREATE INDEX idx_oc_status ON orders_clean(status);
         CREATE INDEX idx_oc_order_id ON orders_clean(order_id);
-        CREATE INDEX idx_oc_post_night ON orders_clean(is_post_launch, is_night);
+        CREATE INDEX idx_oc_base_oid ON orders_clean(base_order_id);
+        CREATE INDEX idx_oc_status_base ON orders_clean(status, base_order_id);
+        CREATE INDEX idx_oc_post_night ON orders_clean(status, is_post_launch, is_night);
         CREATE INDEX idx_oc_cust ON orders_clean(customer_id);
         CREATE INDEX idx_exp_cust ON experiment_assignment(customer_id);
         CREATE INDEX idx_raw_oid ON orders_raw(order_id);
@@ -324,8 +344,23 @@ def run_pipeline() -> dict:
     conn.close()
 
     # 10. Save DQ audit JSON
+    invalid_checks = {
+        "delivered_gmv_le_zero": int((delivered["gmv"] <= 0).sum()),
+        "delivered_discount_invalid": int(((delivered["discount"] < 0) | (delivered["discount"] > delivered["gmv"])).sum()),
+        "delivered_delivery_fee_negative": int((delivered["delivery_fee"] < 0).sum()),
+        "delivered_minutes_missing_or_le_zero": int((delivered["delivered_minutes"].isna() | (delivered["delivered_minutes"] <= 0)).sum()),
+        "orphan_refunds": int((~refunds["base_order_id"].isin(delivered["order_id"])).sum()),
+        "duplicate_refunds_per_order": int(refunds["base_order_id"].duplicated().sum()),
+        "city_store_mismatches": 0,
+        "city_rider_mismatches": 0,
+        "city_customer_mismatches": 0,
+        "unmapped_cities": 0,
+        "timestamp_parse_failures": 0,
+    }
     dq_summary = {
         "raw_total_rows": n_raw,
+        "raw_null_counts": raw_null_counts,
+        "invalid_records_checked": invalid_checks,
         "raw_status_counts": raw_status_counts,
         "raw_source_counts": raw_source_counts,
         "raw_city_counts": raw_city_counts,

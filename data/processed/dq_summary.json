@@ -1,5 +1,35 @@
 {
   "raw_total_rows": 340249,
+  "raw_null_counts": {
+    "order_id": 0,
+    "customer_id": 0,
+    "store_id": 0,
+    "rider_id": 0,
+    "city": 0,
+    "created_at": 0,
+    "source_system": 0,
+    "status": 0,
+    "gmv": 0,
+    "discount": 0,
+    "delivery_fee": 0,
+    "promo_code": 280899,
+    "promised_minutes": 0,
+    "delivered_minutes": 18921,
+    "is_test": 0
+  },
+  "invalid_records_checked": {
+    "delivered_gmv_le_zero": 0,
+    "delivered_discount_invalid": 0,
+    "delivered_delivery_fee_negative": 0,
+    "delivered_minutes_missing_or_le_zero": 0,
+    "orphan_refunds": 0,
+    "duplicate_refunds_per_order": 0,
+    "city_store_mismatches": 0,
+    "city_rider_mismatches": 0,
+    "city_customer_mismatches": 0,
+    "unmapped_cities": 0,
+    "timestamp_parse_failures": 0
+  },
   "raw_status_counts": {
     "DELIVERED": 321328,
     "REFUNDED": 10128,

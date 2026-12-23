@@ -216,11 +216,11 @@ def build_pdf():
     story.append(Spacer(1, 0.25 * cm))
 
     story.append(callout_box(
-        "<b>THE DECISION: Keep &amp; Fix.</b> Pause Night Owl in <b>Gurugram</b> and <b>Hyderabad</b>, keep it live in "
+        "<b>THE DECISION: Keep &amp; Fix (Overall Post-Launch Recommendation).</b> Pause Night Owl in <b>Gurugram</b> and <b>Hyderabad</b>, keep it live in "
         "<b>Bengaluru</b> and <b>Mumbai</b>, and <b>immediately end the Rs 25 free-delivery waiver</b>. "
-        "Under the RCT-calibrated counterfactual, this single move flips 8-week night contribution margin from "
-        "<b>-Rs 6.32 lakh to +Rs 0.69 lakh (+Rs 7.01 lakh swing)</b> — saving ~Rs 45.6 lakh annualized without abandoning our strongest metro cohorts. "
-        "Re-open Gurugram/Hyderabad only after organic demand reaches <b>&ge;38–40 orders/store-night</b> (or run consolidated 1–2 hub stores).",
+        "Assuming paused cities' fixed night-shift costs are fully avoidable, the RCT counterfactual flips 8-week night CM from "
+        "<b>-Rs 6.32 lakh (observed) to +Rs 0.69 lakh (simulated; +Rs 7.01L swing)</b>. "
+        "Inside that total, <b>Bengaluru drives the profit (+Rs 75,430)</b> while <b>Mumbai sits at breakeven (-Rs 6,086)</b> and warrants hub consolidation.",
         BG_INDIGO, INDIGO, st, pad=7,
     ))
 
@@ -228,16 +228,16 @@ def build_pdf():
 
     ev_items = [
         ("1. The loss is a fixed-cost density problem, not a broken unit model.",
-         "Before fixed store costs, night orders are <b>variable-margin positive at +Rs 48.71/order</b> (Net Rev Rs 113.71 − Rider Rs 58.00 − Pkg Rs 7.00). "
-         "Fixed store staffing (<b>Rs 2,300/store-night × 896 store-nights = Rs 20.61L</b>) drives the -Rs 21.52/order loss. "
-         "<b>Bengaluru</b> (45.0 ord/store-night, <b>-Rs 1.77/ord</b>) and <b>Mumbai</b> (40.1 ord/store-night, <b>-Rs 9.41/ord</b>) are already near breakeven (~47 at current mix; <b>~37 at Rs 25 fee</b>). "
-         "<b>Gurugram</b> (-Rs 50.65/ord) and <b>Hyderabad</b> (-Rs 52.14/ord) run at ~23 orders/store-night — half the required density — and generate <b>83.8% of total night losses</b> (-Rs 5.29L of -Rs 6.32L)."),
+         "Before fixed store costs, night orders are <b>variable-contribution positive at +Rs 48.71/order</b> (Merch. Gross Profit + Delivery Fee Rs 113.71 &minus; Rider Rs 58.00 &minus; Pkg Rs 7.00). "
+         "Fixed store staffing (<b>Rs 2,300/store-night &times; 896 store-nights = Rs 20.61L</b>, 0 zero-order) drives the -Rs 21.52/order loss. "
+         "<b>Bengaluru</b> (45.0 ord/sn, <b>-Rs 1.77/ord</b> obs.; <b>+Rs 75,430</b> at Rs 25 fee) and <b>Mumbai</b> (40.1 ord/sn, <b>-Rs 9.41/ord</b> obs.; <b>-Rs 6,086</b> at Rs 25) are near breakeven (~37.1 at Rs 25). "
+         "<b>Gurugram</b> (-Rs 50.65/ord) and <b>Hyderabad</b> (-Rs 52.14/ord) drive <b>83.8% of total night losses</b> (-Rs 5.29L of -Rs 6.32L)."),
         ("2. Free delivery burned margin for a novelty lift that evaporated to zero by Week 16.",
          "Randomization passed all checks (SRM p = 0.34, city balance p = 0.49, pre-launch orders p = 0.83). "
-         "Pooled 8-week lift looks exciting (+14.85%, p = 1.7e-10), but weekly tracking exposes a textbook novelty decay: "
-         "lift plunged from <b>+36.57% in W9 (p = 5.6e-17)</b> to <b>+12.05% in W11</b>, <b>+7.47% in W15 (p = 0.062)</b>, and <b>-0.03% in W16 (p = 0.994)</b> "
-         "(slope: -4.26 pp/wk, R&sup2; = 0.81, p = 0.0022). Conversion barely moved (+0.35 pp, p = 0.38) and AOV was flat (+Rs 0.99, p = 0.71). "
-         "Meanwhile, waiving Rs 25 cost <b>-Rs 12.48/user in night variable CM (-31.0%, p = 5.5e-48)</b> and <b>-Rs 7.47/user in total (N+D) variable CM (p = 0.020)</b>."),
+         "Pooled lift (+14.85%, p = 1.7e-10) is statistically significant but <b>economically unviable</b>: "
+         "weekly lift decayed from <b>+36.57% (W9, Holm p = 4.5e-16)</b> to <b>+7.47% (W15, Holm p = 0.124)</b> and <b>-0.03% (W16, Holm p = 0.994)</b> "
+         "(slope: -4.26 pp/wk, R&sup2; = 0.81, p = 0.0022). Conversion was flat (+0.35 pp, p = 0.38), AOV was flat (+Rs 0.99, clustered p = 0.71), "
+         "and <b>night variable CM/user fell -Rs 12.48 (-31.0%, p = 5.5e-48)</b> (total N+D: <b>-Rs 7.47/user, p = 0.020</b>)."),
         ("3. Growth's daytime &lsquo;habit/halo&rsquo; thesis is not supported by the data.",
          "Although night repeat rate is high (<b>85.72%</b> placed 2+ orders), night orders did not spill over into incremental daytime demand. "
          "In the RCT, free-delivery users placed only <b>+0.0326 more day orders/user (+0.95%, p = 0.275)</b> post-launch (DiD p = 0.125). "
@@ -248,29 +248,29 @@ def build_pdf():
         story.append(Paragraph(f"<b>{title_e}</b> {body_e}", st["bullet"]))
 
     story.append(Spacer(1, 0.12 * cm))
-    story.append(Paragraph("8-Week Turnaround Scenarios (RCT-Calibrated Counterfactuals)", st["h2"]))
-    scen_rows = [["Scenario", "8W Orders", "Var. CM (Rs)", "Fixed Store (Rs)", "8W CM (Rs)", "CM / Ord", "Ann. (Rs L)"]]
+    story.append(Paragraph("8-Week Turnaround Scenarios (Observed vs. Simulated Counterfactuals)", st["h2"]))
+    scen_rows = [["Scenario", "Basis", "8W Orders", "Var. CM", "Fixed Store", "8W CM (Rs)", "CM/Ord"]]
     for sc in ue["scenarios"]:
         scen_rows.append([
             sc["scenario"],
+            sc.get("basis", "Simulated"),
             f"{sc['est_8w_orders']:,.0f}",
             f"{sc['est_8w_var_cm']:,.0f}",
             f"{sc['est_8w_fixed_store_cost']:,.0f}",
             f"{sc['est_8w_cm']:+,.0f}",
             f"Rs {sc['est_cm_per_order']:+.2f}",
-            f"{sc['annualized_cm_lakhs']:+.1f} L",
         ])
     story.append(make_table(
         scen_rows,
-        [5.65*cm, 1.85*cm, 2.15*cm, 2.25*cm, 2.1*cm, 1.9*cm, 2.1*cm],
+        [5.35*cm, 2.65*cm, 1.8*cm, 2.05*cm, 2.15*cm, 2.1*cm, 1.9*cm],
         st,
-        aligns=[TA_LEFT, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_RIGHT],
+        aligns=[TA_LEFT, TA_CENTER, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_RIGHT],
         highlight_rows={4},
-        font_size=7.0,
+        font_size=6.8,
     ))
     story.append(Paragraph(
-        "Highlighted row = recommended Day-1 plan. &lsquo;Charge Rs 25&rsquo; scales control-arm demand to full city populations (unbiased RCT counterfactual). "
-        "Sunset NIGHT15 &amp; 3-store consolidation rows assume flat demand (upside sensitivity, test before full rollout).",
+        "Highlighted row = recommended Day-1 plan (simulated — NOT guaranteed savings). Assumes paused cities' fixed night-shift costs are fully avoidable. "
+        "Sunset NIGHT15 &amp; 3-store consolidation rows assume flat demand (upper-bound sensitivity).",
         st["caption"],
     ))
 
@@ -311,7 +311,7 @@ def build_pdf():
         ["Mixed UTC &amp; IST timestamps", f"{dq['raw_utc_rows']:,} raw rows (100% <font name='Courier'>legacy_pos</font>, all end in 'Z')", "Converted UTC &rarr; Asia/Kolkata (+05:30). 0 parse failures.", f"<b>{dq['utc_flip_total_night_day']:,} rows</b> flip night/day ({dq['utc_flip_night_to_day']:,} N&rarr;D, {dq['utc_flip_day_to_night']:,} D&rarr;N); {dq['utc_flip_cross_launch']:,} cross Sept 28 launch."],
         ["Inconsistent city spellings", f"{dq['rows_with_non_canonical_city']:,} rows (13 raw spellings)", "Mapped to 4 canonical names (Bengaluru, Mumbai, Gurugram, Hyderabad). 0 mismatches vs stores/riders/customers.", "Splits GMV, margins &amp; store joins across duplicate city buckets (e.g., Bombay vs mumbai vs Mumbai)."],
         ["Duplicate <font name='Courier'>order_id</font> rows", f"{dq['duplicate_order_id_rows_removed']:,} duplicate rows (3,702 pairs)", "Normalized city &amp; IST <i>first</i>, then deduplicated on <font name='Courier'>order_id</font> (preferring <font name='Courier'>app</font>). 0 core-field diffs.", f"Naive exact <font name='Courier'>drop_duplicates()</font> catches only <b>{dq['exact_raw_duplicates']:,}</b> — missing <b>{dq['duplicate_missed_by_naive_exact_dedup']:,}</b> (69%) hidden across city/TZ!"],
-        ["Test / QA orders", f"{dq['test_rows_raw']:,} raw rows (900 post-dedup; Rs 1 GMV)", "Removed <font name='Courier'>is_test=True</font> (100% match to <font name='Courier'>C_TEST_QA</font>; 17 overlap w/ duplicates).", "Artificially depresses AOV and inflates delivered/cancelled order counts."],
+        ["Test / QA orders (non-overlapping)", f"{dq['test_rows_removed_after_dedup']:,} post-dedup ({dq['test_rows_raw']:,} raw; Rs 1 GMV)", "Removed <font name='Courier'>is_test=True</font> (100% match to <font name='Courier'>C_TEST_QA</font>). 17 overlap w/ dups — NOT double-counted.", "Artificially depresses AOV and inflates delivered/cancelled order counts."],
         ["Refund rows (-R, negative GMV)", f"{dq['clean_refunded_rows']:,} unique rows (all exactly +360 min lag)", "Stripped <font name='Courier'>-R</font> suffix and left-joined onto base DELIVERED <font name='Courier'>order_id</font>. 0 orphans, 0 double-refunds.", f"<b>{dq['refund_cross_night_day_boundary']:,} refunds</b> cross day/night ({dq['refund_day_to_night']:,} D&rarr;N); naive timestamp inflates night refund rate from <b>2.72% &rarr; 3.71%</b>!"],
         ["Cancelled orders", f"{dq['clean_cancelled_rows']:,} unique rows (no delivery time)", "Excluded from delivered KPIs &amp; unit economics.", "Overstates completed order volume and breaks SLA / margin denominators."],
     ]
@@ -360,10 +360,10 @@ def build_pdf():
     story.append(Paragraph("SECTION 2  ·  MANDATORY REQUIREMENT M2", st["eyebrow"]))
     story.append(Paragraph("Unit Economics: Where Night Orders Make or Lose Money", st["h1"]))
     story.append(Paragraph(
-        "Per <font name='Courier'>cost_sheet.json</font>: <b>Net Revenue = 22% &times; (GMV &minus; Discount) + Delivery Fee</b>. "
-        "Contribution Margin deducts hourly rider cost (<font name='Courier'>Rs 58</font> 00–04 IST, <font name='Courier'>Rs 42</font> 22–24 IST, <font name='Courier'>Rs 34</font> 06–22 IST), "
-        "packaging (<font name='Courier'>Rs 7</font>/order), and fixed night store staffing (<font name='Courier'>Rs 2,300</font>/store-night across all 16 night-enabled stores, 896 store-nights = <b>Rs 20,60,800</b>). "
-        "All numbers below are post-launch (Weeks 9–16, Sep 28 – Nov 22, 2026 IST).",
+        "Per <font name='Courier'>cost_sheet.json</font>: <b>Merchandise Gross Profit = 22% &times; (GMV &minus; Discounts)</b>; "
+        "<b>Variable Contribution = Merch. Gross Profit + Delivery Fee Revenue &minus; Rider Cost</b> (Rs 58 00–04, Rs 42 22–24, Rs 34 06–22 IST) <b>&minus; Packaging (Rs 7/order)</b>. "
+        "<b>Fully Loaded CM = Variable Contribution &minus; Fixed Night Store Costs</b> (Rs 2,300/store-night summed directly from <font name='Courier'>store_nights</font>: 896 sn = <b>Rs 20,60,800</b>, incl. zero-order store-nights). "
+        "<i>(Note: GMV is gross basket value, not net revenue.)</i> Post-launch: Weeks 9–16 (Sep 28 – Nov 22, 2026 IST).",
         st["body"],
     ))
 
@@ -377,7 +377,7 @@ def build_pdf():
     story.append(fit_image(FIG_DIR / "02_city_night_economics.png", CONTENT_W, 5.3 * cm))
     story.append(Paragraph(
         "Figure 3: Night CM/order by city (left) and orders per store-night vs breakeven volume (right). "
-        "At Rs 25 delivery fee (control economics), breakeven drops from 47.2 to 37.1 orders/store-night — putting BOTH Bengaluru and Mumbai comfortably above breakeven!",
+        "At Rs 25 fee (control economics), breakeven drops from 47.2 to 37.1 orders/store-night: <b>Bengaluru reaches +Rs 75,430 (+Rs 7.90/ord)</b> while <b>Mumbai sits near breakeven at -Rs 6,086 (-Rs 0.74/ord)</b>.",
         st["caption"],
     ))
 
@@ -529,12 +529,10 @@ def build_pdf():
     ]
     story.append(make_table(eff_rows, [4.25*cm, 1.95*cm, 1.75*cm, 1.75*cm, 3.3*cm, 3.2*cm, 1.8*cm], st, aligns=[TA_LEFT, TA_CENTER, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_RIGHT], highlight_rows={5, 7}, font_size=6.7))
     story.append(Paragraph(
-        "*Conditional/order-level estimates may suffer selection bias if treatment induces marginal orders. "
-        "<b>City Heterogeneity Note:</b> Night order lift was positive in all 4 cities (BLR +10.7%, MUM +18.1%, GGN +21.9%, HYD +10.5% [p=0.056]), "
-        "but night Var. CM/user was significantly negative in EVERY city (-Rs 10.4 to -Rs 14.2/user). "
-        "On daytime orders, BLR showed p = 0.046 uncorrected (+3.0%), which fails Bonferroni correction (0.05/4 = 0.0125) and HYD was -3.4% (p = 0.094). "
-        "<b>Could the result be wrong?</b> Key threats: (1) SUTVA rider-pool interference (unlikely to bias upward since on-time was identical: 80.36% vs 80.26%, p=0.82); "
-        "(2) 8-week horizon may miss very long-run retention, though convergence to 0.0% by W16 strongly argues against lasting subsidy ROI.",
+        "*Conditional/order-level estimates use user-clustered delta-method SEs (virtually identical to unclustered: ratio ~1.00x) and may reflect selection into ordering. "
+        "<b>Multiple Comparisons (Holm-Bonferroni):</b> W9–W14 remain significant at Holm 5% (W9 p=4.5e-16, W13 p=0.034), while W15 (Holm p=0.124) and W16 (Holm p=0.994) do NOT. "
+        "<b>City Heterogeneity:</b> Night Var. CM/user was significantly negative in ALL 4 cities (-Rs 10.4 to -Rs 14.2/user); Bengaluru's day lift (raw p=0.046) fails Holm/Bonferroni across 4 cities. "
+        "<b>Statistical vs. Business Significance:</b> Pooled +14.85% lift is statistically significant (p=1.7e-10) but economically negative because it vanishes by W16 and burns Rs 12.48/user.",
         st["caption"],
     ))
 
@@ -563,8 +561,8 @@ def build_pdf():
     story.append(Paragraph("Bonus 2: 4-Week Night Demand Forecast (Nov 23 – Dec 20, 2026)", st["h2"]))
     story.append(Paragraph(
         f"We trained a <b>Ridge regression with log(1+t) launch-decay trend and day-of-week seasonality</b> on 56 daily observations per city (W9–W16). "
-        f"On the 14-day holdout (W15–W16), MAPE was <b>{fcst['backtest']['ridge_log_trend_dow']['mape_pct']:.2f}%</b> "
-        f"(vs MA-14: {fcst['backtest']['moving_avg_14d']['mape_pct']:.2f}%, DOW-Naive: {fcst['backtest']['dow_naive']['mape_pct']:.2f}%). "
+        f"On the 14-day holdout (W15–W16, strictly causal split), MAPE was <b>{fcst['backtest']['ridge_log_trend_dow']['mape_pct']:.2f}%</b> "
+        f"(vs MA-14: {fcst['backtest']['moving_avg_14d']['mape_pct']:.2f}%, DOW-Naive: {fcst['backtest']['dow_naive']['mape_pct']:.2f}%; MA-14 edges Ridge by 0.05 pp, Ridge kept for DOW seasonality &amp; launch-decay shape). "
         f"Projected total over Weeks 17–20: <b>{fcst['total_4w_orders']:,.0f} orders</b> (95% PI: [{fcst['total_4w_pi95_low']:,.0f}, {fcst['total_4w_pi95_high']:,.0f}]), "
         f"burning <b>-Rs {abs(fcst['total_4w_projected_cm_status_quo']):,.0f}</b> under status quo.",
         st["body"],
@@ -600,17 +598,17 @@ def build_pdf():
          "• <b>Statistical rigor &amp; UI polish:</b> Scaffolded Welch t-tests, two-proportion z-tests, SRM/A/A balance checks, weekly novelty regression, Ridge demand forecasting, ReportLab PDF layout, and the multi-tab Streamlit dashboard with an offline 'Ask the Data' chat."),
         ("How I Independently Verified Every Number", BG_INDIGO, INDIGO,
          "• <b>Hard assertions inside the pipeline:</b> Asserted 0 unmapped cities, 0 store/rider/customer city mismatches, 0 non-identical duplicates after normalization, 0 orphan/double refunds, and exact 100% agreement between <font name='Courier'>source_system == 'legacy_pos'</font> and trailing <font name='Courier'>'Z'</font>.<br/>"
-         "• <b>SQL vs. pandas cross-checks:</b> Every key KPI (Q01 delivered count = 316,981, Q06 night CM/ord = -Rs 21.52, Q12 FD orders/user = 0.7467) is asserted to match between SQLite SQL execution and independent pandas calculations.<br/>"
+         "• <b>SQL vs. pandas cross-checks:</b> 24/24 automated reconciliation checks assert exact agreement between SQLite SQL execution and independent pandas calculations (plus 13 automated tests in <font name='Courier'>tests/test_validation.py</font>, incl. synthetic zero-order store-night safety).<br/>"
          "• <b>Sanity checks on experiment mechanics:</b> Confirmed control users always paid Rs 25 at night, free_delivery always paid Rs 0, day fee was Rs 15 for both, and <font name='Courier'>NIGHT15</font> usage was balanced (18.25% vs 18.01%).<br/>"
-         "• <b>Reproducible code review:</b> Ran every script end-to-end from raw CSVs and checked rounding boundaries (e.g., Q12 lift = 14.8550%, displayed as 14.85% / +14.86% depending on float precision)."),
+         "• <b>Reproducible code review:</b> Ran every script end-to-end from raw CSVs, standardized Q12 lift rounding to 14.85% (14.8550% exact) everywhere, and verified the live Streamlit UI via <font name='Courier'>AppTest</font>."),
         ("Specific Places AI Was Wrong (or Would Have Misled Me)", BG_RED, CORAL,
-         "<b>1. Initial naive framing of daytime 'halo' &amp; pooled experiment lift (analytical trap):</b> "
-         "Looking at raw counts in the first exploratory dump, <i>free_delivery</i> had 1,359 more day orders (72,871 vs 71,512) than <i>control</i>, and AI's initial hypothesis flagged this as a likely &ldquo;major habit halo changing the entire CFO memo.&rdquo; "
-         "When I actually ran the formal Welch t-test across all 42,000 assigned users, that difference turned out to be <b>+0.0326 ord/user, p = 0.275 — completely indistinguishable from noise</b>! Similarly, taking the pooled +14.85% night lift at face value without checking weekly decay would have missed the collapse from +36.6% (W9) to -0.03% (W16).<br/><br/>"
-         "<b>2. Engineering &amp; SQLite performance mistake:</b> "
-         "When generating <font name='Courier'>sql/12_questions.sql</font>, the AI-written CTE joined refunds using <font name='Courier'>SUBSTR(order_id, 1, LENGTH(order_id)-2)</font> without a materialized index on <font name='Courier'>base_order_id</font>, causing the SQL verification script to take ~14 minutes instead of &lt;2 seconds. I also caught an unused column layout variable in the Streamlit sidebar and a PowerShell <font name='Courier'>Expand-Archive</font> sandbox bug (fixed via Python <font name='Courier'>zipfile</font>).<br/><br/>"
-         "<b>3. Classic data-trap check that AI explicitly guarded against only after deep inspection:</b> "
-         "First-pass duplicate checking (<font name='Courier'>df.duplicated()</font>) finds only <b>1,133</b> exact duplicates instead of <b>3,702</b>, and filtering refunds by their own timestamp inflates night refund rate from <b>2.72% to 3.71%</b> due to the +360-minute lag. Inspecting non-exact duplicates and refund lag distributions caught both."),
+         "<b>1. Initial naive framing of daytime 'halo' &amp; pooled experiment lift:</b> "
+         "Raw counts showed <i>free_delivery</i> had 1,359 more day orders (72,871 vs 71,512) than <i>control</i>, and AI initially flagged this as a likely &ldquo;major habit halo.&rdquo; "
+         "Formal Welch t-testing across all 42,000 assigned users refuted that: <b>+0.0326 ord/user, p = 0.275 — indistinguishable from noise</b>! Similarly, pooled +14.85% lift masks complete collapse by W16 (-0.03%).<br/><br/>"
+         "<b>2. SQLite query-plan trap &amp; Altair 6 runtime crash:</b> "
+         "In Q12, SQLite chose <font name='Courier'>idx_oc_post_night</font> instead of <font name='Courier'>customer_id</font> (probing 42k &times; 29k &approx; 1.23 billion rows, ~14 min!). Pre-aggregating <font name='Courier'>night_orders_per_user</font> cut runtime to <b>under 2 seconds</b>! Also caught an Altair 6 nested <font name='Courier'>alt.condition()</font> runtime crash via <font name='Courier'>AppTest</font> and fixed a hardcoded 14.86% reference line.<br/><br/>"
+         "<b>3. Row-level fixed-cost allocation &amp; classic data traps:</b> "
+         "Initial dashboard code summed row-level allocated fixed store costs instead of summing <font name='Courier'>store_nights</font> directly (safe in v1.1 since zero-order sn = 0, fragile otherwise — fixed via <font name='Courier'>src/metrics.py</font>). Raw <font name='Courier'>df.duplicated()</font> caught only 1,133 vs 3,702 normalized duplicates; naive refund timestamps inflated night refund rate from 2.72% to 3.71%."),
     ]
     for title_c, bg_c, bd_c, body_c in ai_cards:
         story.append(Paragraph(title_c, st["h2"]))

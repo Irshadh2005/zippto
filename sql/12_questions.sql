@@ -5,7 +5,14 @@
 --   Since launch = orders placed on or after 2026-09-28 00:00:00 IST (is_post_launch = 1).
 --   Cleaned = duplicates removed (by order_id after city & IST normalization),
 --             test orders removed (is_test = 0), canonical city names, IST timestamps,
---             delivered orders only. Refunds linked by base order_id (stripping '-R').
+--             delivered orders only. Refunds linked by indexed base_order_id ('-R' stripped).
+--
+-- Financial Terminology (per cost_sheet.json):
+--   Merchandise Gross Profit = 22% * (GMV - Discounts)
+--   Delivery Fee Revenue     = delivery_fee
+--   Variable Contribution    = Merchandise Gross Profit + Delivery Fee Revenue - Rider Cost - Packaging Cost (Rs 7)
+--   Fixed Night Store Cost   = Rs 2,300 * night-enabled store-nights (from store_nights table, incl. zero-order)
+--   Fully Loaded CM          = Variable Contribution - Fixed Night Store Cost
 
 -- Q01: How many delivered orders are there after cleaning (all 16 weeks)?
 SELECT
@@ -16,11 +23,11 @@ WHERE status = 'DELIVERED';
 -- Q02: Net GMV (GMV minus refunds) by city since launch, ranked.
 WITH refunds_by_order AS (
     SELECT
-        SUBSTR(order_id, 1, LENGTH(order_id) - 2) AS base_order_id,
+        base_order_id,
         SUM(ABS(gmv)) AS refund_gmv
     FROM orders_clean
     WHERE status = 'REFUNDED'
-    GROUP BY 1
+    GROUP BY base_order_id
 )
 SELECT
     RANK() OVER (ORDER BY SUM(d.gmv - COALESCE(r.refund_gmv, 0.0)) DESC) AS city_rank,
@@ -70,14 +77,17 @@ WHERE status = 'DELIVERED'
 GROUP BY is_night
 ORDER BY is_night DESC;
 
--- Q06: Contribution margin per order for night and day since launch
---      (net revenue = 22%*(GMV - discount) + delivery_fee, minus rider, packaging=7,
---       and night store cost = 2300/store-night including zero-order store-nights).
+-- Q06: Contribution margin per order for night and day since launch.
+--      Fixed night store costs are summed DIRECTLY from store_nights (incl. any zero-order store-nights),
+--      never lost through order-level joins.
 WITH order_econ AS (
     SELECT
         d.is_night,
         COUNT(*) AS orders,
-        SUM(0.22 * (d.gmv - d.discount) + d.delivery_fee) AS net_revenue,
+        SUM(d.gmv) AS gmv_total,
+        SUM(d.discount) AS discount_total,
+        SUM(0.22 * (d.gmv - d.discount)) AS merchandise_gross_profit,
+        SUM(d.delivery_fee) AS delivery_fee_revenue,
         SUM(rc.rider_cost_per_order) AS rider_cost,
         SUM(7.0) AS packaging_cost
     FROM orders_clean d
@@ -87,18 +97,25 @@ WITH order_econ AS (
     GROUP BY d.is_night
 ),
 night_fixed AS (
-    SELECT SUM(night_store_cost) AS total_night_store_cost
+    SELECT
+        COUNT(*) AS store_nights_count,
+        SUM(CASE WHEN night_orders = 0 THEN 1 ELSE 0 END) AS zero_order_store_nights,
+        SUM(night_store_cost) AS total_night_store_cost
     FROM store_nights
 )
 SELECT
     CASE WHEN e.is_night = 1 THEN 'Night' ELSE 'Day' END AS daypart,
     e.orders,
-    ROUND(e.net_revenue / e.orders, 2) AS net_revenue_per_order,
+    ROUND(e.merchandise_gross_profit / e.orders, 2) AS merch_gp_per_order,
+    ROUND(e.delivery_fee_revenue / e.orders, 2) AS delivery_fee_per_order,
+    ROUND((e.merchandise_gross_profit + e.delivery_fee_revenue) / e.orders, 2) AS net_revenue_per_order,
     ROUND(e.rider_cost / e.orders, 2) AS rider_cost_per_order,
     ROUND(e.packaging_cost / e.orders, 2) AS packaging_cost_per_order,
-    ROUND(CASE WHEN e.is_night = 1 THEN nf.total_night_store_cost / e.orders ELSE 0.0 END, 2) AS night_store_cost_per_order,
+    ROUND((e.merchandise_gross_profit + e.delivery_fee_revenue - e.rider_cost - e.packaging_cost) / e.orders, 2) AS variable_cm_per_order,
+    CASE WHEN e.is_night = 1 THEN nf.store_nights_count ELSE 0 END AS store_nights_count,
+    ROUND(CASE WHEN e.is_night = 1 THEN nf.total_night_store_cost / e.orders ELSE 0.0 END, 2) AS fixed_night_store_cost_per_order,
     ROUND(
-        (e.net_revenue - e.rider_cost - e.packaging_cost
+        (e.merchandise_gross_profit + e.delivery_fee_revenue - e.rider_cost - e.packaging_cost
          - CASE WHEN e.is_night = 1 THEN nf.total_night_store_cost ELSE 0.0 END) / e.orders,
         2
     ) AS contribution_margin_per_order_inr
@@ -107,11 +124,13 @@ CROSS JOIN night_fixed nf
 ORDER BY e.is_night DESC;
 
 -- Q07: Which city has the most negative contribution margin per night order?
+--      LEFT JOIN from city_store_cost guarantees even cities with zero night orders retain fixed costs.
 WITH city_night_orders AS (
     SELECT
         d.city,
         COUNT(*) AS night_orders,
-        SUM(0.22 * (d.gmv - d.discount) + d.delivery_fee) AS net_revenue,
+        SUM(0.22 * (d.gmv - d.discount)) AS merchandise_gross_profit,
+        SUM(d.delivery_fee) AS delivery_fee_revenue,
         SUM(rc.rider_cost_per_order) AS rider_cost,
         SUM(7.0) AS packaging_cost
     FROM orders_clean d
@@ -125,21 +144,23 @@ city_store_cost AS (
     SELECT
         city,
         COUNT(*) AS store_nights,
+        SUM(CASE WHEN night_orders = 0 THEN 1 ELSE 0 END) AS zero_order_store_nights,
         SUM(night_store_cost) AS total_store_cost
     FROM store_nights
     GROUP BY city
 )
 SELECT
-    c.city,
-    c.night_orders,
+    s.city,
+    COALESCE(c.night_orders, 0) AS night_orders,
     s.store_nights,
-    ROUND(c.net_revenue / c.night_orders, 2) AS net_rev_per_order,
-    ROUND((c.rider_cost + c.packaging_cost) / c.night_orders, 2) AS var_cost_per_order,
-    ROUND(s.total_store_cost / c.night_orders, 2) AS store_cost_per_order,
-    ROUND((c.net_revenue - c.rider_cost - c.packaging_cost - s.total_store_cost) / c.night_orders, 2) AS cm_per_night_order_inr,
-    ROUND(c.net_revenue - c.rider_cost - c.packaging_cost - s.total_store_cost, 2) AS total_cm_inr
-FROM city_night_orders c
-JOIN city_store_cost s ON c.city = s.city
+    s.zero_order_store_nights,
+    ROUND((COALESCE(c.merchandise_gross_profit, 0.0) + COALESCE(c.delivery_fee_revenue, 0.0)) / NULLIF(c.night_orders, 0), 2) AS net_rev_per_order,
+    ROUND((COALESCE(c.merchandise_gross_profit, 0.0) + COALESCE(c.delivery_fee_revenue, 0.0) - COALESCE(c.rider_cost, 0.0) - COALESCE(c.packaging_cost, 0.0)) / NULLIF(c.night_orders, 0), 2) AS var_cm_per_order,
+    ROUND(s.total_store_cost / NULLIF(c.night_orders, 0), 2) AS store_cost_per_order,
+    ROUND((COALESCE(c.merchandise_gross_profit, 0.0) + COALESCE(c.delivery_fee_revenue, 0.0) - COALESCE(c.rider_cost, 0.0) - COALESCE(c.packaging_cost, 0.0) - s.total_store_cost) / NULLIF(c.night_orders, 0), 2) AS cm_per_night_order_inr,
+    ROUND(COALESCE(c.merchandise_gross_profit, 0.0) + COALESCE(c.delivery_fee_revenue, 0.0) - COALESCE(c.rider_cost, 0.0) - COALESCE(c.packaging_cost, 0.0) - s.total_store_cost, 2) AS total_cm_inr
+FROM city_store_cost s
+LEFT JOIN city_night_orders c ON s.city = c.city
 ORDER BY cm_per_night_order_inr ASC;
 
 -- Q08: Night repeat rate: of customers with >=1 night order since launch, what % placed 2+?
@@ -163,11 +184,11 @@ FROM customer_night_orders;
 --      Refunds are joined to their base order_id so the 6-hour refund lag does not misclassify day/night.
 WITH refunds_by_order AS (
     SELECT
-        SUBSTR(order_id, 1, LENGTH(order_id) - 2) AS base_order_id,
+        base_order_id,
         SUM(ABS(gmv)) AS refund_gmv
     FROM orders_clean
     WHERE status = 'REFUNDED'
-    GROUP BY 1
+    GROUP BY base_order_id
 )
 SELECT
     CASE WHEN d.is_night = 1 THEN 'Night' ELSE 'Day' END AS daypart,
@@ -204,16 +225,23 @@ WITH assigned AS (
     FROM experiment_assignment
     GROUP BY experiment_group
 ),
+night_orders_per_user AS (
+    SELECT
+        customer_id,
+        COUNT(*) AS night_orders
+    FROM orders_clean
+    WHERE status = 'DELIVERED'
+      AND is_post_launch = 1
+      AND is_night = 1
+    GROUP BY customer_id
+),
 night_orders_by_group AS (
     SELECT
         e.experiment_group,
-        COUNT(d.order_id) AS night_orders
+        SUM(COALESCE(d.night_orders, 0)) AS night_orders
     FROM experiment_assignment e
-    LEFT JOIN orders_clean d
+    LEFT JOIN night_orders_per_user d
       ON e.customer_id = d.customer_id
-     AND d.status = 'DELIVERED'
-     AND d.is_post_launch = 1
-     AND d.is_night = 1
     GROUP BY e.experiment_group
 ),
 metrics AS (
