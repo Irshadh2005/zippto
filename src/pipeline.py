@@ -163,6 +163,14 @@ def run_pipeline() -> dict:
     refunds = df_clean[df_clean["status"] == "REFUNDED"].copy()
     delivered = df_clean[df_clean["status"] == "DELIVERED"].copy()
 
+    # Validate hour_band partition completeness & Early Morning (04-06 IST) check
+    assert int(delivered["hour_band"].isna().sum()) == 0, "Null hour_band found on delivered orders!"
+    assert int(delivered["hour_band"].value_counts().sum()) == len(delivered), "hour_band partition mismatch!"
+    early_morning_delivered = int(delivered["hour"].isin([4, 5]).sum())
+    early_morning_refunds = int(df_clean.loc[df_clean["hour"].isin([4, 5]) & (df_clean["status"] == "REFUNDED")].shape[0])
+    assert early_morning_delivered == 0, f"Unexpected delivered orders in 04-06 IST: {early_morning_delivered}"
+    delivered_hour_band_counts = {k: int(v) for k, v in delivered["hour_band"].value_counts().to_dict().items()}
+
     refunds["base_order_id"] = refunds["order_id"].str.replace(r"-R$", "", regex=True)
     assert refunds["base_order_id"].isin(delivered["order_id"]).all(), "Orphan refund!"
     assert int(refunds["base_order_id"].duplicated().sum()) == 0, "Duplicate refund for same order!"
@@ -399,6 +407,9 @@ def run_pipeline() -> dict:
         "store_nights_with_orders": int((sn_grid["night_orders"] > 0).sum()),
         "store_nights_zero_orders": int((sn_grid["night_orders"] == 0).sum()),
         "total_night_store_cost_inr": float(sn_grid["night_store_cost"].sum()),
+        "early_morning_04_06_delivered_orders": early_morning_delivered,
+        "early_morning_04_06_refund_rows_lagged": early_morning_refunds,
+        "delivered_hour_band_counts": delivered_hour_band_counts,
         "date_range_delivered_min": str(delivered["created_at_ist"].min()),
         "date_range_delivered_max": str(delivered["created_at_ist"].max()),
         "date_range_refund_max": str(refunds["created_at_ist"].max()),

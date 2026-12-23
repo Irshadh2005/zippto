@@ -140,17 +140,18 @@ def compute_fixed_cost_for_slice(
     include_night_band: bool,
     selected_bands: list[str],
     selected_groups: list[str],
-) -> tuple[float, int, str]:
+) -> tuple[float, int, str, bool]:
     """Compute fixed night-store cost for a dashboard filter slice directly from store_nights.
 
-    Returns (fixed_cost_inr, applicable_store_nights_count, explanation_note).
+    Returns (fixed_cost_inr_applied, applicable_store_nights_count, explanation_note, is_shared_unallocated).
     - Full Night (00-04) & both experiment groups: EXACT sum of store_nights (incl. zero-order).
-    - Partial experiment group or single hour inside night: scales applicable store-nights
-      by the filtered slice's share of total delivered night orders in those same
-      (city, date) store-nights — AND explains this clearly in the UI note.
+    - Single experiment group: does NOT allocate shared fixed night-store costs exclusively to
+      one arm — returns fixed_cost_inr_applied = 0.0 and is_shared_unallocated = True so callers
+      report Variable Contribution as the valid apples-to-apples arm metric alongside the
+      transparent shared store-night pool total.
     """
     if not include_night_band or len(cities) == 0:
-        return 0.0, 0, "No night-window orders selected — fixed night store cost is ₹0."
+        return 0.0, 0, "No night-window orders selected — fixed night store cost is ₹0.", False
 
     sn_sub = sn_df[
         (sn_df["city"].isin(cities))
@@ -160,34 +161,24 @@ def compute_fixed_cost_for_slice(
     full_fixed = float(sn_sub["night_store_cost"].sum())
     n_sn = int(len(sn_sub))
     if n_sn == 0:
-        return 0.0, 0, "Selected period is before Night Owl launch (Sep 28, 2026) — fixed night store cost is ₹0."
+        return 0.0, 0, "Selected period is before Night Owl launch (Sep 28, 2026) — fixed night store cost is ₹0.", False
 
     full_groups = len(set(selected_groups)) == 2
-    if full_groups:
-        # Check if user filtered out specific hours? (Hour band filter keeps whole 00-04 night band!)
-        zero_sn = int((sn_sub["night_orders"] == 0).sum()) if "night_orders" in sn_sub.columns else 0
-        note = (
-            f"Exact fixed night store cost from store_nights ({n_sn:,} store-nights × ₹2,300"
-            + (f", incl. {zero_sn} zero-order store-nights" if zero_sn else ", 0 zero-order store-nights")
-            + f" = ₹{full_fixed:,.0f})."
-        )
-        return full_fixed, n_sn, note
+    zero_sn = int((sn_sub["night_orders"] == 0).sum()) if "night_orders" in sn_sub.columns else 0
+    zero_txt = f"incl. {zero_sn} zero-order store-nights" if zero_sn else "0 zero-order store-nights"
 
-    # Partial experiment group: attribute fixed cost proportionally to that group's share of night orders
-    # in the matching (city, date) window — never dropping store-nights!
-    base_night = df_all[
-        (df_all["is_post_launch"] == 1)
-        & (df_all["is_night"] == 1)
-        & (df_all["city"].isin(cities))
-        & (df_all["order_date"] >= date_start)
-        & (df_all["order_date"] <= date_end)
-    ]
-    filt_night = df_filtered[df_filtered["is_night"] == 1]
-    share = (len(filt_night) / len(base_night)) if len(base_night) > 0 else 0.0
-    alloc_fixed = full_fixed * share
+    if full_groups:
+        note = (
+            f"Exact fixed night store cost summed directly from store_nights "
+            f"({n_sn:,} store-nights × ₹2,300, {zero_txt} = ₹{full_fixed:,.0f})."
+        )
+        return full_fixed, n_sn, note, False
+
+    # Single experiment arm: NEVER charge shared store-night fixed costs exclusively to one arm!
     note = (
-        f"Filtered to {', '.join(selected_groups)}: attributing {share*100:.1f}% of the "
-        f"{n_sn:,} applicable store-nights' fixed cost (₹{alloc_fixed:,.0f} of ₹{full_fixed:,.0f}). "
-        f"Select both experiment groups for unallocated exact store-night totals."
+        f"Filtered to single experiment arm ({', '.join(selected_groups)}): shared fixed night-store "
+        f"costs ({n_sn:,} store-nights = ₹{full_fixed:,.0f}, {zero_txt}) are NOT charged exclusively to "
+        f"one arm. Use Variable Contribution / order for valid arm comparisons; select both groups for "
+        f"fully loaded store-night P&L."
     )
-    return alloc_fixed, n_sn, note
+    return 0.0, n_sn, note, True

@@ -197,6 +197,19 @@ def holm_bonferroni(p_values: list[float]) -> list[float]:
     return [float(x) for x in adj]
 
 
+def benjamini_hochberg(p_values: list[float]) -> list[float]:
+    """Benjamini-Hochberg adjusted q-values (controls false discovery rate)."""
+    m = len(p_values)
+    p_arr = np.asarray(p_values, dtype=float)
+    order = np.argsort(p_arr)
+    adj = np.empty(m, dtype=float)
+    for rank, idx in enumerate(order, start=1):
+        adj[idx] = min(1.0, (m / rank) * p_arr[idx])
+    for i in range(m - 2, -1, -1):
+        adj[order[i]] = min(adj[order[i]], adj[order[i + 1]])
+    return [float(x) for x in adj]
+
+
 def cluster_ratio_diff_ci(df_fd: pd.DataFrame, df_ct: pd.DataFrame, col: str, alpha: float = 0.05) -> dict:
     """User-clustered delta-method SE & 95% CI for order-level mean ratios sum(y)/sum(orders)."""
     def _stats(df_g: pd.DataFrame):
@@ -604,12 +617,17 @@ def analyze_experiment(deliv: pd.DataFrame, ce: pd.DataFrame, sn: pd.DataFrame, 
             "aov_ctrl": aov_ct,
         })
 
-    # Holm-Bonferroni & Bonferroni multiple-comparison adjustments across the 8 weeks
-    wk_holm = holm_bonferroni([r["p_value"] for r in weekly])
-    for r, ph in zip(weekly, wk_holm):
+    # Holm-Bonferroni, Benjamini-Hochberg (FDR), & Bonferroni adjustments across 8 exploratory weekly tests
+    wk_raw = [r["p_value"] for r in weekly]
+    wk_holm = holm_bonferroni(wk_raw)
+    wk_bh = benjamini_hochberg(wk_raw)
+    for r, ph, pbh in zip(weekly, wk_holm, wk_bh):
+        r["outcome_type"] = "Exploratory weekly comparison"
         r["p_value_holm"] = ph
+        r["p_value_bh"] = pbh
         r["p_value_bonf"] = min(1.0, r["p_value"] * len(weekly))
         r["sig_holm_05"] = bool(ph < 0.05)
+        r["sig_bh_05"] = bool(pbh < 0.05)
 
     # Formal novelty test: Early (Weeks 9-10) vs Late (Weeks 13-16) lift, AND Week 9 vs Week 16 linear slope on lift!
     wk_df = pd.DataFrame(weekly)
@@ -1131,6 +1149,41 @@ def main():
         assert diff <= tol, f"Reconciliation failed for {label}: SQL={s_val} vs Python={p_val} (diff={diff} > tol={tol})"
         reconciliation.append({"metric": label, "sql": float(s_val), "python": float(p_val), "abs_diff": float(diff), "tolerance": float(tol), "status": "PASS"})
 
+    # Validate Early Morning (04-06) absent from delivered orders & exact BAND_ORDER partition
+    assert int(deliv["hour"].isin([4, 5]).sum()) == 0, "Delivered orders found in 04-06 IST!"
+    assert set(deliv["hour_band"].unique()) == set(BAND_ORDER), "hour_band mismatch vs BAND_ORDER!"
+
+    # Explicit Night Contribution-Margin Reconciliation Table (Overall + Day + All 4 Cities)
+    cm_reconciliation = []
+    for scope, py_obj, sql_cm_ord in [
+        ("Overall Night (00-04)", ue["by_daypart"]["Night"], q06_sql["Night"]),
+        ("Overall Day (06-24)", ue["by_daypart"]["Day"], q06_sql["Day"]),
+    ] + [
+        (f"Night — {r['city']}", r, q07_sql[r["city"]]) for r in ue["by_city_night"]
+    ]:
+        var_tot = float(py_obj["variable_contribution_total"])
+        fix_tot = float(py_obj["fixed_night_store_cost_total"])
+        fl_tot = float(py_obj["fully_loaded_cm_total"])
+        ord_n = int(py_obj["orders"])
+        cm_ord = float(py_obj["cm_per_order"])
+        assert abs((var_tot - fix_tot) - fl_tot) < 1e-4
+        assert abs((fl_tot / ord_n) - cm_ord) < 1e-4
+        diff = abs(cm_ord - float(sql_cm_ord))
+        assert diff <= 0.01
+        cm_reconciliation.append({
+            "scope": scope,
+            "delivered_orders": ord_n,
+            "store_nights": int(py_obj["store_nights_count"]),
+            "zero_order_store_nights": int(py_obj["zero_order_store_nights"]),
+            "variable_contribution_total": var_tot,
+            "fixed_night_store_cost_total": fix_tot,
+            "fully_loaded_cm_total": fl_tot,
+            "fully_loaded_cm_per_order": cm_ord,
+            "sql_cm_per_order": float(sql_cm_ord),
+            "abs_diff": float(diff),
+            "status": "PASS",
+        })
+
     results = {
         "dq": dq,
         "sql_answers": sql_outputs,
@@ -1139,6 +1192,7 @@ def main():
         "bonus_halo": halo,
         "bonus_forecast": fcst,
         "reconciliation": reconciliation,
+        "cm_reconciliation": cm_reconciliation,
     }
     (DATA_DIR / "analysis_results.json").write_text(json.dumps(results, indent=2, default=str))
 
@@ -1147,6 +1201,10 @@ def main():
     print("=== 12 QUESTIONS ANSWER TABLE ===")
     for _, r in ans_df.iterrows():
         print(f"  {r['id']}: {r['answer']}")
+
+    print("\n=== NIGHT CM RECONCILIATION (OVERALL + CITIES) ===")
+    for row in cm_reconciliation:
+        print(f"  {row['scope']:22s}: ord={row['delivered_orders']:>7,} | var={row['variable_contribution_total']:>13,.2f} | fix={row['fixed_night_store_cost_total']:>11,.2f} | full={row['fully_loaded_cm_total']:>13,.2f} | CM/ord={row['fully_loaded_cm_per_order']:>7.2f} | SQL={row['sql_cm_per_order']:>7.2f} [{row['status']}]")
 
     print("\n=== EXPERIMENT KEY RESULTS ===")
     for k in ["night_conversion", "night_orders_per_user", "night_var_cm_per_user", "day_orders_per_user", "total_var_cm_per_user"]:

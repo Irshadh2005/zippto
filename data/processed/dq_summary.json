@@ -96,6 +96,15 @@
   "store_nights_with_orders": 896,
   "store_nights_zero_orders": 0,
   "total_night_store_cost_inr": 2060800.0,
+  "early_morning_04_06_delivered_orders": 0,
+  "early_morning_04_06_refund_rows_lagged": 899,
+  "delivered_hour_band_counts": {
+    "Evening (17-22)": 119079,
+    "Afternoon (12-17)": 78461,
+    "Morning (06-12)": 60925,
+    "Night (00-04)": 29343,
+    "Late Evening (22-24)": 29173
+  },
   "date_range_delivered_min": "2026-08-03 06:00:31",
   "date_range_delivered_max": "2026-11-22 23:59:33",
   "date_range_refund_max": "2026-11-23 05:03:47",

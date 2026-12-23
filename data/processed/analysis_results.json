@@ -97,6 +97,15 @@
     "store_nights_with_orders": 896,
     "store_nights_zero_orders": 0,
     "total_night_store_cost_inr": 2060800.0,
+    "early_morning_04_06_delivered_orders": 0,
+    "early_morning_04_06_refund_rows_lagged": 899,
+    "delivered_hour_band_counts": {
+      "Evening (17-22)": 119079,
+      "Afternoon (12-17)": 78461,
+      "Morning (06-12)": 60925,
+      "Night (00-04)": 29343,
+      "Late Evening (22-24)": 29173
+    },
     "date_range_delivered_min": "2026-08-03 06:00:31",
     "date_range_delivered_max": "2026-11-22 23:59:33",
     "date_range_refund_max": "2026-11-23 05:03:47",
@@ -3410,9 +3419,12 @@
         "conv_ctrl_pct": 6.6118074825375555,
         "aov_fd": 472.9004372540445,
         "aov_ctrl": 463.48798071127186,
+        "outcome_type": "Exploratory weekly comparison",
         "p_value_holm": 4.486092517338349e-16,
+        "p_value_bh": 4.486092517338349e-16,
         "p_value_bonf": 4.486092517338349e-16,
-        "sig_holm_05": true
+        "sig_holm_05": true,
+        "sig_bh_05": true
       },
       {
         "week": 10,
@@ -3430,9 +3442,12 @@
         "conv_ctrl_pct": 6.745765955410965,
         "aov_fd": 479.8775531412376,
         "aov_ctrl": 481.88716191631295,
+        "outcome_type": "Exploratory weekly comparison",
         "p_value_holm": 9.149612301065333e-10,
+        "p_value_bh": 5.228349886323048e-10,
         "p_value_bonf": 1.0456699772646095e-09,
-        "sig_holm_05": true
+        "sig_holm_05": true,
+        "sig_bh_05": true
       },
       {
         "week": 11,
@@ -3450,9 +3465,12 @@
         "conv_ctrl_pct": 7.0854463687685385,
         "aov_fd": 472.8082753479125,
         "aov_ctrl": 475.05145587408657,
+        "outcome_type": "Exploratory weekly comparison",
         "p_value_holm": 0.009333910035406642,
+        "p_value_bh": 0.003733564014162657,
         "p_value_bonf": 0.018667820070813284,
-        "sig_holm_05": true
+        "sig_holm_05": true,
+        "sig_bh_05": true
       },
       {
         "week": 12,
@@ -3470,9 +3488,12 @@
         "conv_ctrl_pct": 6.745765955410965,
         "aov_fd": 475.2646750524109,
         "aov_ctrl": 472.08308716707023,
+        "outcome_type": "Exploratory weekly comparison",
         "p_value_holm": 0.0022730685024244636,
+        "p_value_bh": 0.001010252667744206,
         "p_value_bonf": 0.0030307580032326183,
-        "sig_holm_05": true
+        "sig_holm_05": true,
+        "sig_bh_05": true
       },
       {
         "week": 13,
@@ -3490,9 +3511,12 @@
         "conv_ctrl_pct": 6.784039804803369,
         "aov_fd": 476.59305958132046,
         "aov_ctrl": 474.5937850746269,
+        "outcome_type": "Exploratory weekly comparison",
         "p_value_holm": 0.0336975921116878,
+        "p_value_bh": 0.014976707605194577,
         "p_value_bonf": 0.08986024563116747,
-        "sig_holm_05": true
+        "sig_holm_05": true,
+        "sig_bh_05": true
       },
       {
         "week": 14,
@@ -3510,9 +3534,12 @@
         "conv_ctrl_pct": 6.8892928906324755,
         "aov_fd": 478.63793691830404,
         "aov_ctrl": 476.86069876688197,
+        "outcome_type": "Exploratory weekly comparison",
         "p_value_holm": 0.008726062550805463,
+        "p_value_bh": 0.0034904250203221855,
         "p_value_bonf": 0.013961700081288742,
-        "sig_holm_05": true
+        "sig_holm_05": true,
+        "sig_bh_05": true
       },
       {
         "week": 15,
@@ -3530,9 +3557,12 @@
         "conv_ctrl_pct": 6.7696871112812165,
         "aov_fd": 472.2024568965517,
         "aov_ctrl": 473.59318527177084,
+        "outcome_type": "Exploratory weekly comparison",
         "p_value_holm": 0.12390866081415138,
+        "p_value_bh": 0.07080494903665792,
         "p_value_bonf": 0.4956346432566055,
-        "sig_holm_05": false
+        "sig_holm_05": false,
+        "sig_bh_05": false
       },
       {
         "week": 16,
@@ -3550,9 +3580,12 @@
         "conv_ctrl_pct": 7.166778298727394,
         "aov_fd": 476.1325154755205,
         "aov_ctrl": 478.5056558773424,
+        "outcome_type": "Exploratory weekly comparison",
         "p_value_holm": 0.9939562896733345,
+        "p_value_bh": 0.9939562896733345,
         "p_value_bonf": 1.0,
-        "sig_holm_05": false
+        "sig_holm_05": false,
+        "sig_bh_05": false
       }
     ],
     "novelty": {
@@ -4216,6 +4249,86 @@
       "python": 14.85499781894516,
       "abs_diff": 0.0049978189451600485,
       "tolerance": 0.01,
+      "status": "PASS"
+    }
+  ],
+  "cm_reconciliation": [
+    {
+      "scope": "Overall Night (00-04)",
+      "delivered_orders": 29343,
+      "store_nights": 896,
+      "zero_order_store_nights": 0,
+      "variable_contribution_total": 1429286.5704,
+      "fixed_night_store_cost_total": 2060800.0,
+      "fully_loaded_cm_total": -631513.4295999999,
+      "fully_loaded_cm_per_order": -21.521774515216574,
+      "sql_cm_per_order": -21.52,
+      "abs_diff": 0.001774515216574457,
+      "status": "PASS"
+    },
+    {
+      "scope": "Overall Day (06-24)",
+      "delivered_orders": 144383,
+      "store_nights": 0,
+      "zero_order_store_nights": 0,
+      "variable_contribution_total": 14030313.759200003,
+      "fixed_night_store_cost_total": 0.0,
+      "fully_loaded_cm_total": 14030313.759200003,
+      "fully_loaded_cm_per_order": 97.1742778526558,
+      "sql_cm_per_order": 97.17,
+      "abs_diff": 0.0042778526558038266,
+      "status": "PASS"
+    },
+    {
+      "scope": "Night \u2014 Bengaluru",
+      "delivered_orders": 10070,
+      "store_nights": 224,
+      "zero_order_store_nights": 0,
+      "variable_contribution_total": 497384.2771999999,
+      "fixed_night_store_cost_total": 515200.0,
+      "fully_loaded_cm_total": -17815.722800000105,
+      "fully_loaded_cm_per_order": -1.7691879642502586,
+      "sql_cm_per_order": -1.77,
+      "abs_diff": 0.0008120357497414243,
+      "status": "PASS"
+    },
+    {
+      "scope": "Night \u2014 Mumbai",
+      "delivered_orders": 8973,
+      "store_nights": 224,
+      "zero_order_store_nights": 0,
+      "variable_contribution_total": 430778.41940000013,
+      "fixed_night_store_cost_total": 515200.0,
+      "fully_loaded_cm_total": -84421.58059999987,
+      "fully_loaded_cm_per_order": -9.408400824696297,
+      "sql_cm_per_order": -9.41,
+      "abs_diff": 0.0015991753037027934,
+      "status": "PASS"
+    },
+    {
+      "scope": "Night \u2014 Gurugram",
+      "delivered_orders": 5239,
+      "store_nights": 224,
+      "zero_order_store_nights": 0,
+      "variable_contribution_total": 249820.04819999996,
+      "fixed_night_store_cost_total": 515200.0,
+      "fully_loaded_cm_total": -265379.95180000004,
+      "fully_loaded_cm_per_order": -50.654695896163396,
+      "sql_cm_per_order": -50.65,
+      "abs_diff": 0.004695896163397606,
+      "status": "PASS"
+    },
+    {
+      "scope": "Night \u2014 Hyderabad",
+      "delivered_orders": 5061,
+      "store_nights": 224,
+      "zero_order_store_nights": 0,
+      "variable_contribution_total": 251303.82559999998,
+      "fixed_night_store_cost_total": 515200.0,
+      "fully_loaded_cm_total": -263896.1744,
+      "fully_loaded_cm_per_order": -52.14308919185932,
+      "sql_cm_per_order": -52.14,
+      "abs_diff": 0.0030891918593169976,
       "status": "PASS"
     }
   ]

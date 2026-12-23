@@ -186,5 +186,88 @@ class TestZipptoValidation(unittest.TestCase):
         self.assertTrue((fut["forecast_orders"] <= fut["pi95_high"]).all())
 
 
+    # 14. Early Morning (04-06 IST) check & complete hour_band partition
+    def test_14_hour_band_partition_and_early_morning(self):
+        self.assertEqual(int(self.deliv["hour_band"].isna().sum()), 0)
+        self.assertEqual(int(self.deliv["hour_band"].value_counts().sum()), len(self.deliv))
+        self.assertEqual(int(self.deliv["hour"].isin([4, 5]).sum()), 0)
+        em_all = self.all_clean[self.all_clean["hour"].isin([4, 5])]
+        self.assertEqual(set(em_all["status"].unique()), {"REFUNDED"})
+        self.assertEqual(len(em_all), int(self.dq["early_morning_04_06_refund_rows_lagged"]))
+
+    # 15. City-level contribution-margin reconciliation (Python vs store_nights vs SQL Q6/Q7)
+    def test_15_city_level_cm_reconciliation(self):
+        cmr = self.results.get("cm_reconciliation", [])
+        self.assertEqual(len(cmr), 6)  # Overall Night, Overall Day, 4 cities
+        for row in cmr:
+            self.assertEqual(row["status"], "PASS")
+            self.assertAlmostEqual(
+                row["variable_contribution_total"] - row["fixed_night_store_cost_total"],
+                row["fully_loaded_cm_total"],
+                places=4,
+            )
+            self.assertAlmostEqual(
+                row["fully_loaded_cm_total"] / row["delivered_orders"],
+                row["fully_loaded_cm_per_order"],
+                places=4,
+            )
+            self.assertLessEqual(abs(row["fully_loaded_cm_per_order"] - row["sql_cm_per_order"]), 0.01)
+
+    # 16. Dashboard KPI & single-experiment-arm filter logic (no misallocated shared fixed cost!)
+    def test_16_dashboard_kpi_and_arm_filter_logic(self):
+        from src.metrics import compute_fixed_cost_for_slice
+        all_cities = ["Bengaluru", "Mumbai", "Gurugram", "Hyderabad"]
+        all_bands = ["Night (00-04)", "Morning (06-12)", "Afternoon (12-17)", "Evening (17-22)", "Late Evening (22-24)"]
+        post = self.deliv[self.deliv["is_post_launch"] == 1]
+
+        # (a) Full post-launch -> exact ₹20,60,800 fixed cost
+        fc_full, n_sn_full, _, sh_full = compute_fixed_cost_for_slice(
+            self.deliv, post, self.sn, all_cities, "2026-09-28", "2026-11-22",
+            True, all_bands, ["free_delivery", "control"],
+        )
+        self.assertFalse(sh_full)
+        self.assertEqual(n_sn_full, 896)
+        self.assertAlmostEqual(fc_full, 2060800.0, places=2)
+
+        # (b) Day-only -> ₹0 fixed night store cost
+        fc_day, n_sn_day, _, sh_day = compute_fixed_cost_for_slice(
+            self.deliv, post[post["is_night"] == 0], self.sn, all_cities, "2026-09-28", "2026-11-22",
+            False, ["Morning (06-12)"], ["free_delivery", "control"],
+        )
+        self.assertFalse(sh_day)
+        self.assertEqual(n_sn_day, 0)
+        self.assertEqual(fc_day, 0.0)
+
+        # (c) Single city (Bengaluru) -> exact 224 * 2300 = ₹5,15,200
+        fc_blr, n_sn_blr, _, sh_blr = compute_fixed_cost_for_slice(
+            self.deliv, post[post["city"] == "Bengaluru"], self.sn, ["Bengaluru"], "2026-09-28", "2026-11-22",
+            True, ["Night (00-04)"], ["free_delivery", "control"],
+        )
+        self.assertFalse(sh_blr)
+        self.assertEqual(n_sn_blr, 224)
+        self.assertAlmostEqual(fc_blr, 515200.0, places=2)
+
+        # (d) Single experiment arm (control) -> does NOT charge shared fixed costs exclusively to control!
+        fc_ctrl, n_sn_ctrl, note_ctrl, sh_ctrl = compute_fixed_cost_for_slice(
+            self.deliv, post[post["experiment_group"] == "control"], self.sn, all_cities, "2026-09-28", "2026-11-22",
+            True, ["Night (00-04)"], ["control"],
+        )
+        self.assertTrue(sh_ctrl)
+        self.assertEqual(fc_ctrl, 0.0)
+        self.assertEqual(n_sn_ctrl, 896)
+        self.assertIn("NOT charged exclusively", note_ctrl)
+
+    # 17. Multiple testing: Benjamini-Hochberg (FDR) & Holm-Bonferroni present and valid
+    def test_17_multiple_testing_bh_and_holm(self):
+        weekly = self.results["experiment"]["weekly"]
+        self.assertEqual(len(weekly), 8)
+        for w in weekly:
+            self.assertEqual(w["outcome_type"], "Exploratory weekly comparison")
+            self.assertGreaterEqual(w["p_value_bh"], w["p_value"] - 1e-12)
+            self.assertLessEqual(w["p_value_bh"], 1.0 + 1e-12)
+            self.assertGreaterEqual(w["p_value_holm"], w["p_value_bh"] - 1e-12)
+            self.assertLessEqual(w["p_value_holm"], 1.0 + 1e-12)
+
+
 if __name__ == "__main__":
     unittest.main()

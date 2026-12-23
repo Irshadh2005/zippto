@@ -119,7 +119,6 @@ def load_data():
         "delivered_minutes", "is_on_time", "is_refunded", "refund_gmv",
         "net_gmv", "experiment_group", "rider_cost_per_order", "packaging_cost",
         "gross_profit_goods", "net_revenue", "cm_before_store",
-        "night_store_cost_alloc", "contribution_margin",
     ]
     df = pd.read_parquet(DATA_DIR / "orders_delivered.parquet", columns=cols)
     df["promo_label"] = df["promo_code"].fillna("NONE")
@@ -268,7 +267,7 @@ if len(sel_cities) == 0 or len(sel_bands) == 0 or len(sel_groups) == 0 or len(df
 
 # Compute slice fixed night store cost directly from store_nights (zero-order safe!)
 include_night = "Night (00-04)" in sel_bands
-fixed_cost_slice, n_sn_slice, fixed_note = compute_fixed_cost_for_slice(
+fixed_cost_slice, n_sn_slice, fixed_note, is_shared_unalloc = compute_fixed_cost_for_slice(
     df_all, df_f, sn_df, sel_cities, date_start_s, date_end_s,
     include_night, sel_bands, sel_groups,
 )
@@ -287,14 +286,25 @@ k_slice["repeat_rate"] = float((cust_cnt_slice >= 2).mean() * 100.0) if len(cust
 
 # Separate DYNAMIC Filtered Subset Insight banner when filters differ from overall default!
 if not is_default_overall:
-    tone_word = "profit-positive" if k_slice["cm_per_order"] >= 0 else "margin-negative"
-    var_word = "positive" if k_slice["var_cm_per_order"] >= 0 else "negative"
+    if is_shared_unalloc:
+        insight_text = (
+            f"Selected <strong>{k_slice['orders']:,} delivered orders</strong> earn "
+            f"<strong>{fmt_inr(k_slice['var_cm_per_order'])}/order</strong> variable contribution "
+            f"(total <strong>{fmt_cr_or_inr(k_slice['variable_contribution_total'])}</strong>). "
+            f"Because a single experiment arm is selected, shared fixed night-store costs are <em>not</em> charged exclusively to this arm."
+        )
+    else:
+        tone_word = "profit-positive" if k_slice["cm_per_order"] >= 0 else "margin-negative"
+        var_word = "positive" if k_slice["var_cm_per_order"] >= 0 else "negative"
+        insight_text = (
+            f"Selected <strong>{k_slice['orders']:,} delivered orders</strong> are <strong>{tone_word}</strong> at "
+            f"<strong>{fmt_inr(k_slice['cm_per_order'])}/order</strong> fully loaded CM (total <strong>{fmt_cr_or_inr(k_slice['fully_loaded_cm_total'])}</strong>), "
+            f"with <strong>{var_word}</strong> variable contribution of <strong>{fmt_inr(k_slice['var_cm_per_order'])}/order</strong> before fixed night store costs ({fmt_inr(fixed_cost_slice, 0)})."
+        )
     st.markdown(f"""
     <div class="slice-banner">
         <strong>Filtered Subset Insight ({date_start_s} to {date_end_s} · {', '.join(sel_cities)} · {len(sel_bands)}/5 bands · {', '.join(sel_groups)}):</strong>
-        Selected <strong>{k_slice['orders']:,} delivered orders</strong> are <strong>{tone_word}</strong> at
-        <strong>{fmt_inr(k_slice['cm_per_order'])}/order</strong> fully loaded CM (total <strong>{fmt_cr_or_inr(k_slice['fully_loaded_cm_total'])}</strong>),
-        with <strong>{var_word}</strong> variable contribution of <strong>{fmt_inr(k_slice['var_cm_per_order'])}/order</strong> before fixed night store costs ({fmt_inr(fixed_cost_slice, 0)}).
+        {insight_text}
         <em>This reflects only your selected subset — not the company-wide recommendation above.</em>
     </div>
     """, unsafe_allow_html=True)
@@ -322,7 +332,9 @@ with tabs[0]:
     r1[1].markdown(kpi_html("Net GMV", fmt_cr_or_inr(k_slice["net_gmv_total"]), f"Gross GMV: {fmt_cr_or_inr(k_slice['gmv_total'])}"), unsafe_allow_html=True)
     r1[2].markdown(kpi_html("AOV (GMV)", fmt_inr(k_slice["gmv_per_order"]), "Gross basket / order"), unsafe_allow_html=True)
     r1[3].markdown(kpi_html("Var. CM / Order", fmt_inr(k_slice["var_cm_per_order"]), "Before fixed store cost", tone="pos" if k_slice["var_cm_per_order"] >= 0 else "neg"), unsafe_allow_html=True)
-    r1[4].markdown(kpi_html("Loaded CM / Order", fmt_inr(k_slice["cm_per_order"]), f"Total: {fmt_cr_or_inr(k_slice['fully_loaded_cm_total'])}", tone="pos" if k_slice["cm_per_order"] >= 0 else "neg"), unsafe_allow_html=True)
+    loaded_label = "Var CM (Shared Fixed)" if is_shared_unalloc else "Loaded CM / Order"
+    loaded_sub = "Shared store-night cost unalloc." if is_shared_unalloc else f"Total: {fmt_cr_or_inr(k_slice['fully_loaded_cm_total'])}"
+    r1[4].markdown(kpi_html(loaded_label, fmt_inr(k_slice["cm_per_order"]), loaded_sub, tone="pos" if k_slice["cm_per_order"] >= 0 else "neg"), unsafe_allow_html=True)
     r1[5].markdown(kpi_html("Repeat Rate", f"{k_slice['repeat_rate']:.1f}%", "≥2 orders in slice"), unsafe_allow_html=True)
     r1[6].markdown(kpi_html("On-Time / Refund", f"{k_slice['on_time_pct']:.1f}%", f"Refund: {k_slice['refund_rate_pct']:.2f}%"), unsafe_allow_html=True)
 
@@ -374,7 +386,7 @@ with tabs[0]:
                 sub_c = cn_sub[cn_sub["city"] == c]
                 if len(sub_c) == 0:
                     continue
-                fc_c, nsn_c, _ = compute_fixed_cost_for_slice(
+                fc_c, nsn_c, _, is_sh_c = compute_fixed_cost_for_slice(
                     df_all, sub_c, sn_df, [c], date_start_s, date_end_s, True, ["Night (00-04)"], sel_groups
                 )
                 v_tot = float(sub_c["cm_before_store"].sum())
@@ -465,6 +477,28 @@ with tabs[0]:
         hide_index=True,
     )
 
+    # Contribution Margin Reconciliation Table (Overall + Day + All 4 Cities)
+    with st.expander("Official Contribution-Margin Reconciliation Table (Overall + Cities, incl. Zero-Order Store-Nights)"):
+        cmr_df = pd.DataFrame(results.get("cm_reconciliation", []))
+        if len(cmr_df) > 0:
+            st.dataframe(
+                cmr_df[[
+                    "scope", "delivered_orders", "store_nights", "zero_order_store_nights",
+                    "variable_contribution_total", "fixed_night_store_cost_total",
+                    "fully_loaded_cm_total", "fully_loaded_cm_per_order", "sql_cm_per_order", "status"
+                ]].rename(columns={
+                    "scope": "Scope", "delivered_orders": "Orders", "store_nights": "Store-Nights",
+                    "zero_order_store_nights": "Zero-Ord SN", "variable_contribution_total": "Variable CM (₹)",
+                    "fixed_night_store_cost_total": "Fixed Night Cost (₹)", "fully_loaded_cm_total": "Fully Loaded CM (₹)",
+                    "fully_loaded_cm_per_order": "CM / Ord (Py)", "sql_cm_per_order": "CM / Ord (SQL)", "status": "Match",
+                }).style.format({
+                    "Orders": "{:,}", "Variable CM (₹)": "₹{:,.2f}", "Fixed Night Cost (₹)": "₹{:,.2f}",
+                    "Fully Loaded CM (₹)": "₹{:,.2f}", "CM / Ord (Py)": "₹{:,.2f}", "CM / Ord (SQL)": "₹{:,.2f}",
+                }),
+                width="stretch",
+                hide_index=True,
+            )
+
     # Interactive Drill-Down Explorer (M5)
     st.divider()
     st.subheader("Interactive Drill-Down Explorer")
@@ -503,8 +537,9 @@ with tabs[0]:
             on_time_pct=("is_on_time", lambda s: s.mean() * 100.0),
         )
     )
-    # Reconcile fixed night-store cost cleanly for City / Store / Week drill-downs!
-    if drill_dim in ("city", "store_id", "week") and include_night and len(sel_groups) == 2:
+    # Reconcile fixed night-store cost cleanly from store_nights (never order-level fillna allocations!)
+    can_assign_exact_fixed = drill_dim in ("city", "store_id", "week") and include_night and len(sel_groups) == 2
+    if can_assign_exact_fixed:
         sn_filt = sn_df[
             (sn_df["city"].isin(sel_cities))
             & (sn_df["order_date"] >= date_start_s)
@@ -515,10 +550,13 @@ with tabs[0]:
         dd["total_cm"] = dd["var_cm_tot"] - dd["fixed_store_cost"]
         dd["cm_per_order"] = dd["total_cm"] / dd["orders"]
     else:
-        alloc_dd = df_f.groupby(drill_dim, as_index=False)["night_store_cost_alloc"].sum().rename(columns={"night_store_cost_alloc": "fixed_store_cost"})
-        dd = dd.merge(alloc_dd, on=drill_dim, how="left")
-        dd["total_cm"] = dd["var_cm_tot"] - dd["fixed_store_cost"]
-        dd["cm_per_order"] = dd["total_cm"] / dd["orders"]
+        # Shared store-night fixed costs cannot be uniquely assigned to a single experiment arm,
+        # promo code, day-of-week, or single hour — report exact Variable Contribution cleanly!
+        dd["fixed_store_cost"] = 0.0
+        dd["total_cm"] = dd["var_cm_tot"]
+        dd["cm_per_order"] = dd["var_cm"]
+        if include_night and drill_metric == "cm_per_order":
+            st.caption("Note: Shared fixed night-store costs are not split exclusively across individual arms/promos/hours/days-of-week; showing exact Variable Contribution / order. Switch drill-down to City, Store, or Week (with both groups selected) for exact store-night loaded CM.")
 
     dd["refund_rate_pct"] = np.where(dd["gmv"] > 0, 100.0 * dd["refund_gmv"] / dd["gmv"], 0.0)
     if drill_dim == "day_of_week":
@@ -655,10 +693,14 @@ with tabs[1]:
         "it is **economically unviable** because it disappears by W16 (-0.03%) and destroys ₹12.48/user in variable contribution."
     )
 
-    with st.expander("Weekly Multiple-Comparison Table (Holm-Bonferroni & Bonferroni Adjusted)"):
-        wt = wdf[["week", "orders_fd", "orders_ctrl", "lift_pct", "p_value", "p_value_holm", "p_value_bonf", "sig_holm_05"]].copy()
-        wt.columns = ["Week", "FD Orders", "Ctrl Orders", "Lift (%)", "Raw p", "Holm-adj p", "Bonferroni p", "Sig. (Holm 5%)"]
-        st.dataframe(wt.style.format({"Lift (%)": "{:+.2f}%", "Raw p": "{:.4g}", "Holm-adj p": "{:.4g}", "Bonferroni p": "{:.4g}"}), width="stretch", hide_index=True)
+    with st.expander("Exploratory Weekly Comparisons (W9–W16: Holm-Bonferroni, BH-FDR & Bonferroni Adjusted)"):
+        st.caption(
+            "**Primary Outcomes** are the 8-week pooled ITT metrics in the scorecard above. "
+            "The 8 weekly rows below are **exploratory weekly comparisons** for diagnosing novelty decay, adjusted with both Holm-Bonferroni (FWER) and Benjamini-Hochberg (FDR)."
+        )
+        wt = wdf[["week", "orders_fd", "orders_ctrl", "lift_pct", "ci_lo_pct", "ci_hi_pct", "p_value", "p_value_bh", "p_value_holm", "p_value_bonf", "sig_holm_05"]].copy()
+        wt.columns = ["Week", "FD Orders", "Ctrl Orders", "Lift (%)", "CI95 Lo %", "CI95 Hi %", "Raw p", "BH-adj q", "Holm-adj p", "Bonferroni p", "Sig. (Holm 5%)"]
+        st.dataframe(wt.style.format({"Lift (%)": "{:+.2f}%", "CI95 Lo %": "{:+.2f}%", "CI95 Hi %": "{:+.2f}%", "Raw p": "{:.4g}", "BH-adj q": "{:.4g}", "Holm-adj p": "{:.4g}", "Bonferroni p": "{:.4g}"}), width="stretch", hide_index=True)
 
     with st.expander("Randomization, City Balance & Pre-Launch A/A Balance (W1–W8)"):
         pre_b = rand["pre_launch_balance"]
