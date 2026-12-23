@@ -1,0 +1,16 @@
+# Large raw archives & SQLite binary (>100 MB exceeds GitHub file limit)
+data/raw/
+data/processed/*.db
+*.zip
+
+# Python / Streamlit caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.streamlit/secrets.toml
+
+# OS noise
+.DS_Store
+Thumbs.db

@@ -1,0 +1,78 @@
+{
+  "raw_total_rows": 340249,
+  "raw_status_counts": {
+    "DELIVERED": 321328,
+    "REFUNDED": 10128,
+    "CANCELLED": 8793
+  },
+  "raw_source_counts": {
+    "app": 238025,
+    "legacy_pos": 102224
+  },
+  "raw_city_counts": {
+    "Bengaluru": 80300,
+    "Mumbai": 72839,
+    "Gurugram": 42640,
+    "Hyderabad": 42111,
+    "Bombay": 15687,
+    "mumbai": 15577,
+    "bengaluru ": 11624,
+    "Bangalore": 11578,
+    "BLR": 11501,
+    "Gurgaon": 9228,
+    "gurugram": 9088,
+    "hyderabad ": 9041,
+    "Hyd": 9035
+  },
+  "raw_city_unique_count": 13,
+  "clean_city_unique_count": 4,
+  "rows_with_non_canonical_city": 102359,
+  "raw_utc_rows": 102224,
+  "raw_utc_rows_with_z": 102224,
+  "utc_flip_night_to_day": 7504,
+  "utc_flip_day_to_night": 10206,
+  "utc_flip_total_night_day": 17710,
+  "utc_flip_cross_launch": 201,
+  "exact_raw_duplicates": 1133,
+  "duplicate_order_id_rows_removed": 3702,
+  "duplicate_missed_by_naive_exact_dedup": 2569,
+  "duplicate_pairs_cross_system_utc_ist": 1547,
+  "duplicate_pairs_cross_city_spelling": 1794,
+  "duplicate_rows_by_status": {
+    "DELIVERED": 3477,
+    "REFUNDED": 123,
+    "CANCELLED": 102
+  },
+  "duplicate_rows_test_overlap": 17,
+  "duplicate_non_test_rows": 3685,
+  "after_dedup_rows": 336547,
+  "test_rows_raw": 917,
+  "test_rows_removed_after_dedup": 900,
+  "test_rows_by_status_after_dedup": {
+    "DELIVERED": 870,
+    "CANCELLED": 30
+  },
+  "after_test_removal_rows": 335647,
+  "clean_delivered_rows": 316981,
+  "clean_cancelled_rows": 8661,
+  "clean_refunded_rows": 10005,
+  "refund_lag_minutes_min": 360.0,
+  "refund_lag_minutes_max": 360.0,
+  "refund_cross_night_day_boundary": 4303,
+  "refund_day_to_night": 2946,
+  "refund_night_to_day": 1357,
+  "refund_cross_launch_boundary": 33,
+  "store_nights_expected": 896,
+  "store_nights_with_orders": 896,
+  "store_nights_zero_orders": 0,
+  "total_night_store_cost_inr": 2060800.0,
+  "date_range_delivered_min": "2026-08-03 06:00:31",
+  "date_range_delivered_max": "2026-11-22 23:59:33",
+  "date_range_refund_max": "2026-11-23 05:03:47",
+  "cost_sheet": {
+    "gross_margin_on_goods": 0.22,
+    "packaging_cost_per_order": 7.0,
+    "night_store_cost_per_store_per_night_inr": 2300.0,
+    "notes": "Net revenue = 22% of (GMV - discount) + delivery fee. Night store cost applies to night-enabled stores for every night (00:00-04:00 IST) since launch, spread over that store-night's orders."
+  }
+}
