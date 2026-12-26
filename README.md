@@ -1,18 +1,21 @@
-# 🦉 Zippto Night Owl: Are Late-Night Orders Making or Losing Money?
+# Zippto Night Owl – Late-Night Delivery Profitability Analysis
 
-**India AI Open · Round 2 · Data Analyst (Gen AI) — Build**
+**India AI Open | Round 2 | Data Analyst (Gen AI)**
 
-Zippto launched midnight-to-4 AM delivery across 4 cities (16 night-enabled dark stores) 8 weeks ago and ran a 50/50 free-delivery experiment on 42,000 users. **The CFO thinks nights burn cash. Growth says they build a habit. This repo settles it with data.**
+## Project Overview
 
+This project focuses on understanding whether Zippto's midnight-to-4 AM delivery operations are financially sustainable.
+
+The analysis covers four cities, 16 dark stores, eight weeks of night operations and a free-delivery experiment involving 42,000 users.
+
+I worked on the data cleaning, SQL analysis, unit economics, experiment evaluation and business recommendations to understand where late-night delivery makes financial sense and where it needs improvement.
+
+The main objective was to go beyond order volume and identify the actual profitability of night operations.
 ---
 
-## 🔗 Live Links
-- **Live Interactive Dashboard (Streamlit):** _Add your deployed Streamlit Cloud URL here_
-- **PDF Report (includes standalone 1-page CFO Memo on Page 1):** [`reports/Zippto_Night_Owl_Report.pdf`](reports/Zippto_Night_Owl_Report.pdf)
-- **Standalone Markdown CFO Memo:** [`reports/CFO_MEMO.md`](reports/CFO_MEMO.md)
-- **AI Judgment Notes (M7):** [`reports/AI_JUDGMENT.md`](reports/AI_JUDGMENT.md)
-- **SQL Queries (all 12 questions):** [`sql/12_questions.sql`](sql/12_questions.sql)
+## Live Dashboard
 
+[Open Zippto Night Owl Dashboard](https://zipptonight.streamlit.app/)
 ---
 ## Tools and Development
 
