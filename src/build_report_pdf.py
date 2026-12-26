@@ -348,8 +348,11 @@ def build_pdf():
     story.append(Paragraph(
         "<b>Additional Integrity Checks Verified:</b> Zero missing values in core numeric/key columns (only <font name='Courier'>promo_code</font> is null when no promo used, and <font name='Courier'>delivered_minutes</font> is null only for CANCELLED/REFUNDED). "
         "Zero delivered orders with GMV &le; 0, discount &gt; GMV, or invalid delivery times. "
-        "All <b>896 expected store-nights</b> (16 night-enabled stores &times; 56 nights) recorded at least 10 orders (zero zero-order store-nights). "
-        "Note on max timestamp: <font name='Courier'>2026-11-23 05:03:47 IST</font> consists solely of +6-hour-lagged refund rows for Nov 22 evening orders.",
+        f"<b>Hour-band partition &amp; Early Morning (04–06 IST) check:</b> <b>{dq.get('early_morning_04_06_delivered_orders', 0)}</b> delivered orders in 04:00–05:59 IST "
+        f"(all <b>{dq.get('early_morning_04_06_refund_rows_lagged', 899)}</b> clean rows in 04–05 are +6h-lagged <font name='Courier'>REFUNDED</font> rows); "
+        "100% of 316,981 delivered orders map cleanly into 5 active bands (0 nulls). "
+        "All <b>896 expected store-nights</b> (16 night-enabled stores &times; 56 nights) recorded at least 10 orders (0 zero-order store-nights). "
+        "Max timestamp <font name='Courier'>2026-11-23 05:03:47 IST</font> consists solely of +6h-lagged refund rows for Nov 22 evening orders.",
         st["body_sm"],
     ))
 
@@ -367,14 +370,14 @@ def build_pdf():
         st["body"],
     ))
 
-    story.append(fit_image(FIG_DIR / "01_unit_economics_build.png", CONTENT_W, 5.8 * cm))
+    story.append(fit_image(FIG_DIR / "01_unit_economics_build.png", CONTENT_W, 4.55 * cm))
     story.append(Paragraph(
         "Figure 2: Margin build-up per delivered order (post-launch). Night orders earn +Rs 48.71/order before fixed store costs, "
         "but fixed store staffing of Rs 70.23/order pushes loaded CM to -Rs 21.52/order (vs +Rs 97.17 day).",
         st["caption"],
     ))
 
-    story.append(fit_image(FIG_DIR / "02_city_night_economics.png", CONTENT_W, 5.3 * cm))
+    story.append(fit_image(FIG_DIR / "02_city_night_economics.png", CONTENT_W, 4.15 * cm))
     story.append(Paragraph(
         "Figure 3: Night CM/order by city (left) and orders per store-night vs breakeven volume (right). "
         "At Rs 25 fee (control economics), breakeven drops from 47.2 to 37.1 orders/store-night: <b>Bengaluru reaches +Rs 75,430 (+Rs 7.90/ord)</b> while <b>Mumbai sits near breakeven at -Rs 6,086 (-Rs 0.74/ord)</b>.",
@@ -422,6 +425,28 @@ def build_pdf():
         "<b>Note on Refunds:</b> Official Q6/Q7 formula follows <font name='Courier'>cost_sheet.json</font> verbatim; deducting 22% goods margin on refunded GMV lowers night CM/order by an extra Rs 2.84 (to -Rs 24.36/ord; Hyderabad -Rs 54.67/ord).",
         st["caption"],
     ))
+
+    # Official Contribution-Margin Reconciliation Table (Overall + Day + All 4 Cities)
+    cmr = results.get("cm_reconciliation", [])
+    if cmr:
+        story.append(Spacer(1, 0.14 * cm))
+        story.append(Paragraph("Contribution-Margin Reconciliation (Python vs. store_nights vs. SQL Q6/Q7)", st["h2"]))
+        cmr_rows = [["Scope", "Orders", "SN", "0-Ord SN", "Variable CM (Rs)", "Fixed Cost (Rs)", "Loaded CM (Rs)", "Py CM/Ord", "SQL", "Status"]]
+        for r in cmr:
+            cmr_rows.append([
+                r["scope"], f"{r['delivered_orders']:,}", f"{r['store_nights']:,}", f"{r['zero_order_store_nights']}",
+                f"{r['variable_contribution_total']:,.2f}", f"{r['fixed_night_store_cost_total']:,.2f}",
+                f"<b>{r['fully_loaded_cm_total']:+,.2f}</b>", f"{r['fully_loaded_cm_per_order']:+.2f}",
+                f"{r['sql_cm_per_order']:+.2f}", r["status"],
+            ])
+        story.append(make_table(
+            cmr_rows,
+            [3.2*cm, 1.35*cm, 0.9*cm, 1.25*cm, 2.35*cm, 2.25*cm, 2.4*cm, 1.65*cm, 1.45*cm, 1.2*cm],
+            st,
+            aligns=[TA_LEFT, TA_RIGHT, TA_RIGHT, TA_CENTER, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_CENTER],
+            highlight_rows={1},
+            font_size=6.3,
+        ))
 
     # ==========================================================================
     # PAGE 4: THE 12 BUSINESS QUESTIONS (M3)
@@ -482,7 +507,7 @@ def build_pdf():
         st["body"],
     ))
 
-    story.append(fit_image(FIG_DIR / "04_experiment_novelty.png", CONTENT_W, 5.5 * cm))
+    story.append(fit_image(FIG_DIR / "04_experiment_novelty.png", CONTENT_W, 4.8 * cm))
     story.append(Paragraph(
         "Figure 5: Left — weekly night orders per assigned user. Right — free-delivery % lift with 95% CI showing dramatic novelty decay "
         "from +36.57% (W9) to -0.03% (W16). Control stayed stable (~0.079–0.084 ord/user/wk), proving the fade came entirely from treatment wearing off.",
@@ -530,10 +555,30 @@ def build_pdf():
     story.append(make_table(eff_rows, [4.25*cm, 1.95*cm, 1.75*cm, 1.75*cm, 3.3*cm, 3.2*cm, 1.8*cm], st, aligns=[TA_LEFT, TA_CENTER, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_RIGHT], highlight_rows={5, 7}, font_size=6.7))
     story.append(Paragraph(
         "*Conditional/order-level estimates use user-clustered delta-method SEs (virtually identical to unclustered: ratio ~1.00x) and may reflect selection into ordering. "
-        "<b>Multiple Comparisons (Holm-Bonferroni):</b> W9–W14 remain significant at Holm 5% (W9 p=4.5e-16, W13 p=0.034), while W15 (Holm p=0.124) and W16 (Holm p=0.994) do NOT. "
-        "<b>City Heterogeneity:</b> Night Var. CM/user was significantly negative in ALL 4 cities (-Rs 10.4 to -Rs 14.2/user); Bengaluru's day lift (raw p=0.046) fails Holm/Bonferroni across 4 cities. "
+        "<b>Primary vs. Exploratory:</b> 8-week pooled ITT rows above are the <i>primary outcomes</i>; weekly comparisons below are <i>exploratory</i> novelty diagnostics adjusted with both Holm-Bonferroni (FWER) and Benjamini-Hochberg (FDR). "
         "<b>Statistical vs. Business Significance:</b> Pooled +14.85% lift is statistically significant (p=1.7e-10) but economically negative because it vanishes by W16 and burns Rs 12.48/user.",
         st["caption"],
+    ))
+
+    # Exploratory Weekly Multiple-Comparison Table (Holm-Bonferroni + BH-FDR + Bonferroni)
+    story.append(Paragraph("Exploratory Weekly Comparisons (W9–W16: Multiple-Testing Adjusted)", st["h2"]))
+    wk_rows = [["Week", "FD Ord", "Ctrl Ord", "Lift (%)", "95% CI %", "Raw p", "BH-adj q (FDR)", "Holm-adj p", "Bonf. p", "Sig. (Holm)"]]
+    for w in exp["weekly"]:
+        ci_lo_p = (w["ci_low"] / w["orders_per_user_ctrl"]) * 100.0
+        ci_hi_p = (w["ci_high"] / w["orders_per_user_ctrl"]) * 100.0
+        wk_rows.append([
+            f"W{w['week']}", f"{w['orders_fd']:,}", f"{w['orders_ctrl']:,}",
+            f"<b>{w['lift_pct']:+.2f}%</b>", f"[{ci_lo_p:+.1f}%, {ci_hi_p:+.1f}%]",
+            f"{w['p_value']:.3g}", f"{w['p_value_bh']:.3g}", f"{w['p_value_holm']:.3g}",
+            f"{w['p_value_bonf']:.3g}", "Yes" if w["sig_holm_05"] else "No",
+        ])
+    story.append(make_table(
+        wk_rows,
+        [1.1*cm, 1.35*cm, 1.4*cm, 1.5*cm, 2.55*cm, 1.75*cm, 2.25*cm, 2.0*cm, 1.8*cm, 2.3*cm],
+        st,
+        aligns=[TA_CENTER, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_CENTER, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_RIGHT, TA_CENTER],
+        highlight_rows={7, 8},
+        font_size=6.3,
     ))
 
     # ==========================================================================
@@ -598,7 +643,7 @@ def build_pdf():
          "• <b>Statistical rigor &amp; UI polish:</b> Scaffolded Welch t-tests, two-proportion z-tests, SRM/A/A balance checks, weekly novelty regression, Ridge demand forecasting, ReportLab PDF layout, and the multi-tab Streamlit dashboard with an offline 'Ask the Data' chat."),
         ("How I Independently Verified Every Number", BG_INDIGO, INDIGO,
          "• <b>Hard assertions inside the pipeline:</b> Asserted 0 unmapped cities, 0 store/rider/customer city mismatches, 0 non-identical duplicates after normalization, 0 orphan/double refunds, and exact 100% agreement between <font name='Courier'>source_system == 'legacy_pos'</font> and trailing <font name='Courier'>'Z'</font>.<br/>"
-         "• <b>SQL vs. pandas cross-checks:</b> 24/24 automated reconciliation checks assert exact agreement between SQLite SQL execution and independent pandas calculations (plus 13 automated tests in <font name='Courier'>tests/test_validation.py</font>, incl. synthetic zero-order store-night safety).<br/>"
+         "• <b>SQL vs. pandas cross-checks:</b> 24/24 automated reconciliation checks + 6/6 CM reconciliation rows assert exact agreement between SQLite SQL and independent pandas calculations (plus <b>17 automated tests</b> in <font name='Courier'>tests/test_validation.py</font>, incl. synthetic zero-order store-night safety, Early Morning 04–06 partition, single-arm shared-fixed guard, and BH/Holm ordering).<br/>"
          "• <b>Sanity checks on experiment mechanics:</b> Confirmed control users always paid Rs 25 at night, free_delivery always paid Rs 0, day fee was Rs 15 for both, and <font name='Courier'>NIGHT15</font> usage was balanced (18.25% vs 18.01%).<br/>"
          "• <b>Reproducible code review:</b> Ran every script end-to-end from raw CSVs, standardized Q12 lift rounding to 14.85% (14.8550% exact) everywhere, and verified the live Streamlit UI via <font name='Courier'>AppTest</font>."),
         ("Specific Places AI Was Wrong (or Would Have Misled Me)", BG_RED, CORAL,
@@ -607,8 +652,8 @@ def build_pdf():
          "Formal Welch t-testing across all 42,000 assigned users refuted that: <b>+0.0326 ord/user, p = 0.275 — indistinguishable from noise</b>! Similarly, pooled +14.85% lift masks complete collapse by W16 (-0.03%).<br/><br/>"
          "<b>2. SQLite query-plan trap &amp; Altair 6 runtime crash:</b> "
          "In Q12, SQLite chose <font name='Courier'>idx_oc_post_night</font> instead of <font name='Courier'>customer_id</font> (probing 42k &times; 29k &approx; 1.23 billion rows, ~14 min!). Pre-aggregating <font name='Courier'>night_orders_per_user</font> cut runtime to <b>under 2 seconds</b>! Also caught an Altair 6 nested <font name='Courier'>alt.condition()</font> runtime crash via <font name='Courier'>AppTest</font> and fixed a hardcoded 14.86% reference line.<br/><br/>"
-         "<b>3. Row-level fixed-cost allocation &amp; classic data traps:</b> "
-         "Initial dashboard code summed row-level allocated fixed store costs instead of summing <font name='Courier'>store_nights</font> directly (safe in v1.1 since zero-order sn = 0, fragile otherwise — fixed via <font name='Courier'>src/metrics.py</font>). Raw <font name='Courier'>df.duplicated()</font> caught only 1,133 vs 3,702 normalized duplicates; naive refund timestamps inflated night refund rate from 2.72% to 3.71%."),
+         "<b>3. Row-level fixed-cost allocation &amp; single-arm guard:</b> "
+         "Initial dashboard code summed row-level allocated fixed store costs instead of summing <font name='Courier'>store_nights</font> directly, and single-arm filtering allocated shared fixed costs to one arm. Fixed via <font name='Courier'>src/metrics.py</font> (exact pool sum; shared costs unallocated on single-arm views). Raw <font name='Courier'>df.duplicated()</font> caught only 1,133 vs 3,702 normalized duplicates; naive refund timestamps inflated night refund rate from 2.72% to 3.71%."),
     ]
     for title_c, bg_c, bd_c, body_c in ai_cards:
         story.append(Paragraph(title_c, st["h2"]))

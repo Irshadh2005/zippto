@@ -25,7 +25,7 @@ Do **not** shut down Night Owl everywhere, and do **not** continue waiving the �
 
 2. **Free delivery burned margin for a novelty lift that vanished by Week 16.**
    - Randomization passed all checks (SRM `p = 0.34`, city balance `p = 0.49`, pre-launch orders `p = 0.83`, `NIGHT15` share 18.0% vs 18.3%).
-   - Pooled 8-week night orders/user lift was **+14.85%** (0.7467 vs 0.6501, `p = 1.66e-10`), **but weekly lift collapsed monotonically** under Holm-Bonferroni correction: `+36.57%` (W9, Holm `p = 4.5e-16`) → `+27.19%` (W10) → `+12.05%` (W11) → `+7.47%` (W15, Holm `p = 0.124`) → **`-0.03%` (W16, Holm `p = 0.994`)**. Linear decay slope: **-4.26 pp/week** (`R² = 0.81`, `p = 0.0022`).
+   - Pooled 8-week night orders/user lift was **+14.85%** (0.7467 vs 0.6501, `p = 1.66e-10`), **but exploratory weekly comparisons collapsed monotonically**: `+36.57%` (W9, Holm `p = 4.5e-16`, BH `q = 4.5e-16`) → `+27.19%` (W10) → `+12.05%` (W11) → `+7.47%` (W15, Holm `p = 0.124`, BH `q = 0.071`) → **`-0.03%` (W16, Holm `p = 0.994`, BH `q = 0.994`)**. Linear decay slope: **-4.26 pp/week** (`R² = 0.81`, `p = 0.0022`).
    - **Statistical vs. business significance:** While pooled lift is highly statistically significant, it is **economically unviable**. Conversion did not significantly move (+0.35 pp, `p = 0.377`), AOV was flat (+₹0.99, user-clustered `p = 0.708`), and **night variable contribution/user fell -₹12.48 (-31.0%, `p = 5.5e-48`)** — total (N+D) variable CM/user fell **-₹7.47 (`p = 0.020`)**.
 
 3. **Growth's daytime "habit / halo" thesis is not supported by the data.**
